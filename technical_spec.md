@@ -1,848 +1,1793 @@
-# Technical Specification v2: WicketWise
+# Technical Specification: WicketWise
 
-## 1. Architecture
+## 1. System Architecture
 
-WicketWise is a standalone FastAPI web app with a Prefab UI dashboard, a BigQuery-backed cricket data layer, and a single Gemini-powered analysis loop.
-
-The MVP must demonstrate the product promise:
-
-> The AI does not merely answer. It investigates.
-
-The UI must show the investigation as structured, auditable events without exposing raw private chain-of-thought.
-
-### Runtime Shape
+WicketWise is a three-layer system:
 
 ```
-Browser
-  PrefabApp.html()
-  Fetch / SetState / SetInterval / Slot
-    |
-    | HTTP
-    v
-FastAPI
-  GET  /                         -> Prefab UI app HTML
-  GET  /api/matches              -> curated match library
-  GET  /api/match-data/{match_id}-> match summary + chart data
-  POST /api/analyze              -> start analysis for match_id
-  GET  /api/status/{analysis_id} -> analysis state + slot component trees
-    |
-    v
-Agent + Tools
-  Gemini tool loop
-  Cricket data tools
-  Evidence normalization
-    |
-    v
-BigQuery
-  Curated T20 match data
-  Ball-by-ball rows
-  Precomputed aggregates and pivot candidates
+┌─────────────────────────────────────────────────────────────┐
+│  Browser                                                     │
+│  ┌─────────────────────────────────────────────────────────┐ │
+│  │  Prefab UI React Renderer                               │ │
+│  │  (JSON component tree → React → HTML)                   │ │
+│  │                                                         │ │
+│  │  State: {{ analysis_status }}, {{ trace_events }}, ...  │ │
+│  │  Actions: SetState, Fetch.get/post, SetInterval         │ │
+│  └────────────────────┬────────────────────────────────────┘ │
+└───────────────────────┼──────────────────────────────────────┘
+                        │ HTTP (Fetch actions)
+┌───────────────────────┼──────────────────────────────────────┐
+│  FastAPI Server        │                                      │
+│  ┌────────────────────▼────────────────────────────────────┐ │
+│  │  Routes                                                 │ │
+│  │  GET  /              → Prefab UI dashboard HTML         │ │
+│  │  GET  /api/matches   → curated match library            │ │
+│  │  GET  /api/match-data/{id} → match summary + innings    │ │
+│  │  POST /api/analyze   → start analysis, return id        │ │
+│  │  GET  /api/status/{id} → poll progress (Prefab trees)   │ │
+│  └────────────────────┬────────────────────────────────────┘ │
+│  ┌────────────────────▼────────────────────────────────────┐ │
+│  │  Agent Loop (background task)                           │ │
+│  │  Plan → Evidence → Judge → Pivot → Counterfactual       │ │
+│  │  → Attribution → Verdict → Self-Check                   │ │
+│  └────────────────────┬────────────────────────────────────┘ │
+│  ┌────────────────────▼────────────────────────────────────┐ │
+│  │  Tools (read local JSON)                                │ │
+│  │  get_match_summary, get_innings_progression,            │ │
+│  │  get_phase_performance, get_partnerships,               │ │
+│  │  get_bowling_matchups, get_extras_summary               │ │
+│  └─────────────────────────────────────────────────────────┘ │
+│  ┌─────────────────────────────────────────────────────────┐ │
+│  │  Gemini API (google-genai)                              │ │
+│  │  Multi-turn conversation with tool use                  │ │
+│  └─────────────────────────────────────────────────────────┘ │
+└──────────────────────────────────────────────────────────────┘
+                        │
+┌───────────────────────┼──────────────────────────────────────┐
+│  Data Layer            │                                      │
+│  ┌────────────────────▼────────────────────────────────────┐ │
+│  │  data/matches/                                          │ │
+│  │  ├── match_library.json     (curated match index)       │ │
+│  │  ├── {match_id}/                                        │ │
+│  │  │   ├── metadata.json      (match info)                │ │
+│  │  │   ├── innings_1.json     (ball-by-ball, 1st innings) │ │
+│  │  │   ├── innings_2.json     (ball-by-ball, 2nd innings) │ │
+│  │  │   └── summary.json       (precomputed aggregates)    │ │
+│  └─────────────────────────────────────────────────────────┘ │
+└──────────────────────────────────────────────────────────────┘
 ```
 
-### Key Decisions
+### Component Boundaries
 
-- The MVP runtime data source is BigQuery.
-- Local fixture data is allowed only for tests, mocked demos, and offline contract validation.
-- The app target is a standalone FastAPI web app, not a FastMCP-hosted app.
-- Prefab UI is the primary dashboard framework.
-- The dashboard uses polling with `SetInterval`; do not claim true server streaming unless SSE is implemented later.
-- Start analysis with only `match_id`; derive `losing_team` server-side from match metadata.
-- Use `PrefabApp.to_json()` for component-tree tests.
-- Keep the canonical analysis output as framework-independent JSON; Prefab renders that state.
+| Component | Responsibility | Depends On |
+|-----------|---------------|------------|
+| Dashboard (Prefab UI) | Render UI, manage client state, poll for updates | FastAPI routes |
+| API (FastAPI) | Serve HTML, expose REST endpoints, run background tasks | Agent loop, Data layer |
+| Agent Loop | Drive multi-turn Gemini conversation through reasoning phases | Gemini API, Tools |
+| Tools | Execute data queries, return structured results | Data layer |
+| Data Layer | Load and parse local JSON match data | Filesystem |
 
-### Project Structure
+### Data Flow
+
+```
+User clicks "Analyze" →
+  Browser: Fetch.post("/api/analyze", {match_id, losing_team}) →
+  Server: creates analysis_id, starts BackgroundTask(run_agent_loop) →
+  Server: returns {analysis_id} →
+  Browser: SetInterval(2000) starts polling GET /api/status/{analysis_id} →
+  Server: returns current analysis state as Prefab component trees →
+  Browser: SetState injects component trees into Slots →
+  Browser: UI updates incrementally as analysis progresses →
+  Server: agent loop completes, sets status="complete" →
+  Browser: SetInterval stops (while_ condition fails)
+```
+
+---
+
+## 2. Project Structure
 
 ```
 WicketWise/
-+-- pyproject.toml
-+-- product_spec.md
-+-- technical_spec.md
-+-- technical_spec_v2.md
-+-- src/
-|   +-- wicketwise/
-|       +-- main.py
-|       +-- config.py
-|       +-- agent/
-|       |   +-- loop.py
-|       |   +-- prompts.py
-|       |   +-- schemas.py
-|       +-- analysis/
-|       |   +-- state.py
-|       |   +-- renderer.py
-|       +-- dashboard/
-|       |   +-- app.py
-|       +-- data/
-|       |   +-- bigquery_client.py
-|       |   +-- repository.py
-|       |   +-- schemas.py
-|       +-- tools/
-|           +-- cricket.py
-|           +-- declarations.py
-+-- tests/
-    +-- fixtures/
-    +-- ...
+├── pyproject.toml
+├── product_spec.md
+├── technical_spec.md
+├── data/
+│   └── matches/
+│       ├── match_library.json
+│       ├── match_001/
+│       │   ├── metadata.json
+│       │   ├── innings_1.json
+│       │   ├── innings_2.json
+│       │   └── summary.json
+│       ├── match_002/
+│       │   └── ...
+│       └── ...
+├── src/
+│   └── wicketwise/
+│       ├── __init__.py
+│       ├── main.py                  # FastAPI app, routes, entry point
+│       ├── config.py                # Environment config, constants
+│       ├── agent/
+│       │   ├── __init__.py
+│       │   ├── loop.py              # Agent loop (generator-based)
+│       │   ├── prompts.py           # System prompt, phase instructions
+│       │   └── schemas.py           # Pydantic models for agent output phases
+│       ├── tools/
+│       │   ├── __init__.py
+│       │   ├── declarations.py      # TOOL_DECLARATIONS, TOOL_REGISTRY
+│       │   └── cricket.py           # Tool implementation functions
+│       ├── data/
+│       │   ├── __init__.py
+│       │   ├── loader.py            # Load JSON files, return typed dicts
+│       │   ├── models.py            # Pydantic models for match data
+│       │   └── library.py           # Curated match library index
+│       ├── analysis/
+│       │   ├── __init__.py
+│       │   ├── state.py             # AnalysisState dataclass, in-memory store
+│       │   └── renderer.py          # Convert analysis state → Prefab component trees
+│       └── dashboard/
+│           ├── __init__.py
+│           └── app.py               # PrefabApp definition, full dashboard layout
 ```
 
-### Dependencies
+### Module Responsibilities
 
-Required runtime dependencies:
+| Module | Role |
+|--------|------|
+| `main.py` | FastAPI application with all route definitions; serves Prefab UI HTML at `/`; starts background analysis tasks |
+| `config.py` | Reads environment variables (`GEMINI_API_KEY`, `GEMINI_MODEL`, etc.); provides `get_config()` accessor |
+| `agent/loop.py` | Generator function that drives multi-turn Gemini conversation; yields structured `AgentEvent` objects per reasoning phase |
+| `agent/prompts.py` | System prompt text, phase-specific instructions, JSON output format specifications |
+| `agent/schemas.py` | Pydantic models for each agent output phase (plan, evidence, judgment, pivot, counterfactual, attribution, verdict, self-check) |
+| `tools/declarations.py` | Gemini `FunctionDeclaration` schemas; `TOOL_DECLARATIONS` list; `TOOL_REGISTRY` name→function dict |
+| `tools/cricket.py` | Python functions implementing each tool; each reads from local JSON via `data.loader` |
+| `data/loader.py` | File I/O utilities: `load_match_metadata()`, `load_innings()`, `load_summary()`; designed for future BigQuery swap |
+| `data/models.py` | Pydantic models: `BallEvent`, `InningsData`, `MatchMetadata`, `MatchSummary`, `PhaseStats` |
+| `data/library.py` | Loads `match_library.json`; returns list of curated matches with storyline tags |
+| `analysis/state.py` | `AnalysisState` dataclass tracking all agent outputs; in-memory `dict[str, AnalysisState]` store |
+| `analysis/renderer.py` | Functions that convert `AnalysisState` fields into serialized Prefab UI component trees (JSON dicts) |
+| `dashboard/app.py` | Builds the full `PrefabApp` with Grid layout, match selector, polling, Slot placeholders |
 
-- `fastapi`
-- `uvicorn[standard]`
-- `prefab-ui`
-- `google-cloud-bigquery`
-- `google-genai`
-- `pydantic`
-- `tenacity`
+---
 
-Development dependencies:
+## 3. Data Layer (Mock/Local)
 
-- `pytest`
-- `httpx`
-- `ruff`
+### Design Principle
 
-### Configuration
+The data layer uses precomputed local JSON files for the MVP. All data access goes through functions in `data/loader.py`, which return typed Pydantic models. This creates a clean interface boundary: to swap in BigQuery later, only `loader.py` changes.
 
-Environment variables:
+### File Structure
 
-| Variable | Required | Purpose |
-| --- | --- | --- |
-| `GOOGLE_CLOUD_PROJECT` | Yes | BigQuery project for curated cricket data. |
-| `BIGQUERY_DATASET` | Yes | Dataset containing WicketWise tables or views. |
-| `GEMINI_API_KEY` | Yes for live Gemini mode | Gemini API key. Not required for mock mode tests. |
-| `GEMINI_MODEL` | No | Defaults to the product-approved Gemini 3.1 Flash-Lite model identifier. |
-| `ANALYSIS_MODE` | No | `gemini` or `mock`; default `gemini` for runtime, `mock` in tests. |
-| `HOST` | No | Default `0.0.0.0`. |
-| `PORT` | No | Default `8000`. |
+```
+data/matches/
+├── match_library.json         # Index of all curated matches
+├── match_001/
+│   ├── metadata.json          # Match-level info
+│   ├── innings_1.json         # Ball-by-ball for innings 1
+│   ├── innings_2.json         # Ball-by-ball for innings 2
+│   └── summary.json           # Precomputed aggregates
+├── match_002/
+│   └── ...
+```
 
-The code should keep the model identifier in config, not scattered through prompts or tests.
+### Schema Definitions (Pydantic Models)
 
-## 2. Data Contracts
+```python
+# data/models.py
 
-The BigQuery layer should expose repository functions. Tools and routes must not issue SQL directly.
+from pydantic import BaseModel
 
-### BigQuery Dataset
+class MatchInfo(BaseModel):
+    """Entry in the curated match library index."""
+    match_id: str
+    team_1: str
+    team_2: str
+    date: str                     # "2024-11-15"
+    venue: str
+    match_type: str               # "T20I", "IPL", etc.
+    winner: str
+    loser: str
+    winning_margin: str           # "12 runs", "5 wickets"
+    toss_winner: str
+    toss_decision: str            # "bat", "field"
+    player_of_match: str | None
+    storyline_tags: list[str]     # ["powerplay_collapse", "death_overs_thriller"]
+    description: str              # One-line storyline summary
 
-The MVP can use tables or views, but the repository must expose these logical data contracts:
 
-- Curated match library
-- Match summary
-- Innings progression
-- Phase performance
-- Partnerships
-- Bowling matchups
-- Extras summary
-- Pivot candidates
+class BallEvent(BaseModel):
+    """Single delivery in ball-by-ball data."""
+    over: int                     # 0-indexed over number
+    ball: int                     # Ball within over (1-6, extras may extend)
+    batter: str
+    bowler: str
+    non_striker: str
+    runs_batter: int
+    runs_extras: int
+    runs_total: int
+    extras_type: str | None       # "wide", "noball", "bye", "legbye", None
+    wicket: bool
+    wicket_type: str | None       # "bowled", "caught", "lbw", "run out", etc.
+    wicket_fielder: str | None
+    cumulative_runs: int          # Running total for innings
+    cumulative_wickets: int       # Running total for innings
+    phase: str                    # "powerplay", "middle", "death"
 
-Recommended logical table/view names:
 
-| Logical Name | Purpose |
-| --- | --- |
-| `matches` | Curated T20 match metadata and result. |
-| `innings_progression` | Over-by-over score, wickets, and run rate. |
-| `phase_stats` | Powerplay, middle-over, and death-over aggregates. |
-| `partnerships` | Batting partnership records. |
-| `bowling_matchups` | Bowler-vs-batter aggregate rows. |
-| `extras` | Extras breakdown by innings. |
-| `pivot_candidates` | Precomputed pivot moments and match-control swings. |
+class InningsData(BaseModel):
+    """Full ball-by-ball data for one innings."""
+    innings_number: int           # 1 or 2
+    batting_team: str
+    bowling_team: str
+    total_runs: int
+    total_wickets: int
+    total_overs: float            # e.g. 19.4
+    run_rate: float
+    balls: list[BallEvent]
 
-### Match Library Row
 
-```json
-{
-  "match_id": "string",
-  "team_1": "string",
-  "team_2": "string",
-  "date": "YYYY-MM-DD",
-  "venue": "string",
-  "match_type": "T20I | IPL | other",
-  "winner": "string",
-  "loser": "string",
-  "winning_margin": "string",
-  "toss_winner": "string",
-  "toss_decision": "bat | field",
-  "player_of_match": "string | null",
-  "storyline_tags": ["string"],
-  "description": "string"
+class PhaseStats(BaseModel):
+    """Aggregated stats for a phase (powerplay/middle/death)."""
+    phase: str
+    overs: str                    # "1-6", "7-15", "16-20"
+    runs: int
+    wickets: int
+    run_rate: float
+    boundaries: int               # 4s
+    sixes: int
+    dot_ball_pct: float
+
+
+class PartnershipRecord(BaseModel):
+    """A batting partnership."""
+    wicket_number: int
+    batter_1: str
+    batter_2: str
+    runs: int
+    balls: int
+    run_rate: float
+    contribution_pct: float       # Percentage of innings total
+
+
+class BowlingMatchup(BaseModel):
+    """Performance of a bowler against a specific batter."""
+    bowler: str
+    batter: str
+    balls: int
+    runs_conceded: int
+    wickets: int
+    dot_balls: int
+    economy: float
+
+
+class ExtrasBreakdown(BaseModel):
+    """Extras summary for an innings."""
+    total_extras: int
+    wides: int
+    no_balls: int
+    byes: int
+    leg_byes: int
+    penalty: int
+
+
+class MatchSummary(BaseModel):
+    """Precomputed aggregates for quick tool responses."""
+    match_id: str
+    team_1: str
+    team_2: str
+    winner: str
+    loser: str
+    winning_margin: str
+    innings_1_total: str          # "186/4 (20 overs)"
+    innings_2_total: str          # "174/8 (20 overs)"
+    innings_1_phases: list[PhaseStats]
+    innings_2_phases: list[PhaseStats]
+    innings_1_partnerships: list[PartnershipRecord]
+    innings_2_partnerships: list[PartnershipRecord]
+    innings_1_bowling_matchups: list[BowlingMatchup]
+    innings_2_bowling_matchups: list[BowlingMatchup]
+    innings_1_extras: ExtrasBreakdown
+    innings_2_extras: ExtrasBreakdown
+    innings_1_progression: list[dict]  # [{over, runs, cumulative, wickets}]
+    innings_2_progression: list[dict]
+```
+
+### Data Loader Interface
+
+```python
+# data/loader.py
+
+from pathlib import Path
+from .models import MatchInfo, InningsData, MatchSummary
+
+DATA_DIR = Path(__file__).resolve().parent.parent.parent.parent / "data" / "matches"
+
+def load_match_library() -> list[MatchInfo]:
+    """Return all curated matches from match_library.json."""
+    ...
+
+def load_match_metadata(match_id: str) -> MatchInfo:
+    """Return metadata for a single match."""
+    ...
+
+def load_innings(match_id: str, innings_number: int) -> InningsData:
+    """Return ball-by-ball data for one innings."""
+    ...
+
+def load_summary(match_id: str) -> MatchSummary:
+    """Return precomputed aggregates for a match."""
+    ...
+```
+
+The loader functions read JSON from disk and parse into Pydantic models. To swap to BigQuery in the future, replace these function bodies with SQL queries returning the same model types.
+
+### Curated Match Library
+
+The MVP should include 8-12 T20 matches selected for rich analytical storylines.
+
+**Selection criteria:**
+
+- Complete ball-by-ball data available
+- Both innings present
+- Meaningful phase-level dynamics (powerplay collapse, death-overs drama, etc.)
+- Detectable pivot moments
+- Interesting final explanation
+
+**Storyline diversity (target at least one match per tag):**
+
+| Tag | Example Scenario |
+|-----|-----------------|
+| `powerplay_collapse` | Batting team lost 3+ wickets in overs 1-6 |
+| `middle_over_squeeze` | Run rate dropped significantly in overs 7-15 |
+| `death_over_failure` | Team collapsed or failed to accelerate in overs 16-20 |
+| `top_order_failure` | Top 3 batters scored below 40 combined |
+| `finisher_heroics` | Late lower-order innings nearly won/lost the match |
+| `bowling_matchup_dominance` | One bowler's spell was decisive |
+| `extras_cost` | Extras exceeded 15 runs, affecting the margin |
+| `partnership_breakdown` | No partnership exceeded 30 runs |
+| `close_chase` | Match decided by fewer than 10 runs |
+| `toss_factor` | Conditions clearly favored one side |
+
+Each match entry in `match_library.json` includes `storyline_tags` and a `description` to help the user understand what makes the match interesting before analysis.
+
+---
+
+## 4. Tool Definitions
+
+Tools follow the Gemini `FunctionDeclaration` pattern from the gift_whisperer reference. Each tool has:
+
+1. A Python function in `tools/cricket.py` that reads local JSON
+2. A `FunctionDeclaration` schema in `tools/declarations.py`
+3. A registry entry mapping name → function
+
+### Tool Schemas
+
+```python
+# tools/declarations.py
+
+from google.genai import types
+
+TOOL_DECLARATIONS = [
+    types.FunctionDeclaration(
+        name="get_match_summary",
+        description=(
+            "Get a high-level summary of the match including teams, scores, "
+            "winner, winning margin, toss result, and player of the match. "
+            "Call this first to understand the match context."
+        ),
+        parameters=types.Schema(
+            type="OBJECT",
+            properties={
+                "match_id": types.Schema(
+                    type="STRING",
+                    description="The unique match identifier.",
+                ),
+            },
+            required=["match_id"],
+        ),
+    ),
+
+    types.FunctionDeclaration(
+        name="get_innings_progression",
+        description=(
+            "Get the over-by-over run progression and wicket timeline for "
+            "a specific innings. Returns cumulative runs, wickets per over, "
+            "and run rate. Use this for worm chart data and to identify "
+            "scoring patterns across the innings."
+        ),
+        parameters=types.Schema(
+            type="OBJECT",
+            properties={
+                "match_id": types.Schema(
+                    type="STRING",
+                    description="The unique match identifier.",
+                ),
+                "innings_number": types.Schema(
+                    type="INTEGER",
+                    description="Innings number: 1 for first innings, 2 for second innings.",
+                ),
+            },
+            required=["match_id", "innings_number"],
+        ),
+    ),
+
+    types.FunctionDeclaration(
+        name="get_phase_performance",
+        description=(
+            "Get aggregated batting and bowling stats broken down by match "
+            "phase: powerplay (overs 1-6), middle overs (7-15), and death "
+            "overs (16-20). Returns runs, wickets, run rate, boundaries, "
+            "sixes, and dot ball percentage per phase. Use this to test "
+            "hypotheses about phase-specific performance."
+        ),
+        parameters=types.Schema(
+            type="OBJECT",
+            properties={
+                "match_id": types.Schema(
+                    type="STRING",
+                    description="The unique match identifier.",
+                ),
+                "innings_number": types.Schema(
+                    type="INTEGER",
+                    description="Innings number: 1 or 2.",
+                ),
+            },
+            required=["match_id", "innings_number"],
+        ),
+    ),
+
+    types.FunctionDeclaration(
+        name="get_partnerships",
+        description=(
+            "Get the batting partnership breakdown for an innings. Returns "
+            "each partnership's runs, balls faced, run rate, and contribution "
+            "percentage. Use this to evaluate top-order vs middle/lower-order "
+            "performance and identify partnership failures."
+        ),
+        parameters=types.Schema(
+            type="OBJECT",
+            properties={
+                "match_id": types.Schema(
+                    type="STRING",
+                    description="The unique match identifier.",
+                ),
+                "innings_number": types.Schema(
+                    type="INTEGER",
+                    description="Innings number: 1 or 2.",
+                ),
+            },
+            required=["match_id", "innings_number"],
+        ),
+    ),
+
+    types.FunctionDeclaration(
+        name="get_bowling_matchups",
+        description=(
+            "Get bowler-vs-batter matchup statistics for an innings. Returns "
+            "balls bowled, runs conceded, wickets taken, dot balls, and economy "
+            "rate for each bowler-batter pair. Use this to identify decisive "
+            "bowling spells or exploited matchups."
+        ),
+        parameters=types.Schema(
+            type="OBJECT",
+            properties={
+                "match_id": types.Schema(
+                    type="STRING",
+                    description="The unique match identifier.",
+                ),
+                "innings_number": types.Schema(
+                    type="INTEGER",
+                    description="Innings number: 1 or 2.",
+                ),
+            },
+            required=["match_id", "innings_number"],
+        ),
+    ),
+
+    types.FunctionDeclaration(
+        name="get_extras_summary",
+        description=(
+            "Get the extras breakdown for an innings: wides, no-balls, byes, "
+            "leg byes, and penalty runs. Use this to evaluate whether extras "
+            "materially affected the match margin."
+        ),
+        parameters=types.Schema(
+            type="OBJECT",
+            properties={
+                "match_id": types.Schema(
+                    type="STRING",
+                    description="The unique match identifier.",
+                ),
+                "innings_number": types.Schema(
+                    type="INTEGER",
+                    description="Innings number: 1 or 2.",
+                ),
+            },
+            required=["match_id", "innings_number"],
+        ),
+    ),
+]
+
+TOOL_REGISTRY: dict[str, callable] = {
+    "get_match_summary": cricket.get_match_summary,
+    "get_innings_progression": cricket.get_innings_progression,
+    "get_phase_performance": cricket.get_phase_performance,
+    "get_partnerships": cricket.get_partnerships,
+    "get_bowling_matchups": cricket.get_bowling_matchups,
+    "get_extras_summary": cricket.get_extras_summary,
 }
 ```
 
-### Match Summary
+### Tool Implementations
 
-```json
-{
-  "match_id": "string",
-  "team_1": "string",
-  "team_2": "string",
-  "winner": "string",
-  "loser": "string",
-  "winning_margin": "string",
-  "innings_1_total": "string",
-  "innings_2_total": "string",
-  "venue": "string",
-  "date": "YYYY-MM-DD",
-  "toss": "string",
-  "player_of_match": "string | null"
-}
+```python
+# tools/cricket.py
+
+from wicketwise.data.loader import load_summary, load_innings
+
+def get_match_summary(match_id: str) -> dict:
+    """Return high-level match summary."""
+    try:
+        summary = load_summary(match_id)
+        return {
+            "match_id": summary.match_id,
+            "team_1": summary.team_1,
+            "team_2": summary.team_2,
+            "winner": summary.winner,
+            "loser": summary.loser,
+            "winning_margin": summary.winning_margin,
+            "innings_1_total": summary.innings_1_total,
+            "innings_2_total": summary.innings_2_total,
+        }
+    except FileNotFoundError:
+        return {"error": f"Match {match_id} not found."}
+
+
+def get_innings_progression(match_id: str, innings_number: int) -> dict:
+    """Return over-by-over progression for an innings."""
+    try:
+        summary = load_summary(match_id)
+        progression = (
+            summary.innings_1_progression
+            if innings_number == 1
+            else summary.innings_2_progression
+        )
+        return {
+            "match_id": match_id,
+            "innings_number": innings_number,
+            "overs": progression,
+        }
+    except FileNotFoundError:
+        return {"error": f"Match {match_id} not found."}
+
+
+def get_phase_performance(match_id: str, innings_number: int) -> dict:
+    """Return phase-level aggregates (powerplay, middle, death)."""
+    try:
+        summary = load_summary(match_id)
+        phases = (
+            summary.innings_1_phases
+            if innings_number == 1
+            else summary.innings_2_phases
+        )
+        return {
+            "match_id": match_id,
+            "innings_number": innings_number,
+            "phases": [p.model_dump() for p in phases],
+        }
+    except FileNotFoundError:
+        return {"error": f"Match {match_id} not found."}
+
+
+def get_partnerships(match_id: str, innings_number: int) -> dict:
+    """Return partnership breakdown for an innings."""
+    try:
+        summary = load_summary(match_id)
+        partnerships = (
+            summary.innings_1_partnerships
+            if innings_number == 1
+            else summary.innings_2_partnerships
+        )
+        return {
+            "match_id": match_id,
+            "innings_number": innings_number,
+            "partnerships": [p.model_dump() for p in partnerships],
+        }
+    except FileNotFoundError:
+        return {"error": f"Match {match_id} not found."}
+
+
+def get_bowling_matchups(match_id: str, innings_number: int) -> dict:
+    """Return bowler-vs-batter matchup stats."""
+    try:
+        summary = load_summary(match_id)
+        matchups = (
+            summary.innings_1_bowling_matchups
+            if innings_number == 1
+            else summary.innings_2_bowling_matchups
+        )
+        return {
+            "match_id": match_id,
+            "innings_number": innings_number,
+            "matchups": [m.model_dump() for m in matchups],
+        }
+    except FileNotFoundError:
+        return {"error": f"Match {match_id} not found."}
+
+
+def get_extras_summary(match_id: str, innings_number: int) -> dict:
+    """Return extras breakdown for an innings."""
+    try:
+        summary = load_summary(match_id)
+        extras = (
+            summary.innings_1_extras
+            if innings_number == 1
+            else summary.innings_2_extras
+        )
+        return {
+            "match_id": match_id,
+            "innings_number": innings_number,
+            "extras": extras.model_dump(),
+        }
+    except FileNotFoundError:
+        return {"error": f"Match {match_id} not found."}
 ```
 
-### Tool Output Rules
+### Gemini Client Setup
 
-Tool functions return plain structured dicts that are easy for Gemini and tests to inspect. They must not return Prefab components.
+```python
+# tools/declarations.py (client section)
 
-Tool functions:
+import os
+import google.genai as genai
+from google.genai.errors import ServerError, ClientError
+import tenacity
 
-- `get_match_summary(match_id)`
-- `get_innings_progression(match_id, innings_number)`
-- `get_phase_performance(match_id, innings_number)`
-- `get_partnerships(match_id, innings_number)`
-- `get_bowling_matchups(match_id, innings_number)`
-- `get_extras_summary(match_id, innings_number)`
-- `get_pivot_candidates(match_id)`
+def create_genai_client() -> genai.Client:
+    """Create a Gemini client using AI Studio."""
+    api_key = os.environ.get("GEMINI_API_KEY", "")
+    if not api_key:
+        raise ValueError("GEMINI_API_KEY environment variable must be set.")
+    return genai.Client(api_key=api_key)
 
-If data is unavailable, tools return an explicit error object:
 
-```json
-{
-  "error": "message",
-  "match_id": "string",
-  "tool": "tool_name"
-}
+def _is_retryable(exc: BaseException) -> bool:
+    if isinstance(exc, ServerError):
+        return True
+    if isinstance(exc, ClientError) and exc.code == 429:
+        return True
+    return False
+
+
+_retryer = tenacity.Retrying(
+    retry=tenacity.retry_if_exception(_is_retryable),
+    wait=tenacity.wait_exponential(multiplier=2, min=4, max=60)
+    + tenacity.wait_random(0, 2),
+    stop=tenacity.stop_after_attempt(6),
+    reraise=True,
+)
+
+
+def gemini_generate_with_retry(client, *, model, contents, config):
+    """Call Gemini with exponential backoff on transient errors."""
+    def _call():
+        return client.models.generate_content(
+            model=model, contents=contents, config=config
+        )
+    return _retryer(_call)
 ```
 
-The agent may cite only successful tool results as evidence. Tool failures should appear in the trace as fallback or uncertainty events.
+---
 
-### Evidence Object
+## 5. Agent Loop Design
 
-Only normalized evidence objects belong in the evidence ledger.
+### Overview
 
-```json
-{
-  "evidence_id": "EVID-001",
-  "source_tool": "get_phase_performance",
-  "claim": "The losing team underperformed in the powerplay.",
-  "data_summary": "31/4 in overs 1-6, below the match phase target.",
-  "confidence": "high | medium | low",
-  "hypothesis": "Powerplay collapse",
-  "used_in_verdict": false
-}
+The agent loop drives a multi-turn Gemini conversation through structured reasoning phases. It is implemented as a Python generator that yields `AgentEvent` objects, allowing the caller to consume events incrementally and update the analysis state.
+
+### Reasoning Phases
+
+```
+Plan → Evidence (1..N tool calls) → Judge → Pivot → Counterfactual
+→ Attribution → Verdict → Self-Check
 ```
 
-Raw tool results and tool-call requests are trace events, not evidence ledger rows.
+Each phase produces structured JSON output tagged with a `reasoning_type`.
 
-### Pivot Metrics
+### Phase Output Schemas
 
-Do not invent win probability. Use `win_probability_swing` only when BigQuery has a precomputed field for it.
+```python
+# agent/schemas.py
 
-If win probability is not available, use one of:
+from pydantic import BaseModel
+from typing import Literal
 
-- `match_control_swing`
-- `pivot_severity`
-- `score_pressure_change`
+class PlanOutput(BaseModel):
+    reasoning_type: Literal["planning"]
+    hypotheses: list[str]           # From fixed taxonomy
+    investigation_order: list[str]  # Prioritized hypothesis list
+    planned_tools: list[str]        # Tools the agent intends to call
+    rationale: str
 
-Counterfactuals must always be labeled as estimates.
 
-## 3. Agent Loop
+class EvidenceOutput(BaseModel):
+    reasoning_type: Literal["lookup"]
+    evidence_id: str                # e.g. "EVID-001"
+    source_tool: str
+    data_summary: str
+    supported_claim: str
+    confidence: Literal["high", "medium", "low"]
+    related_hypothesis: str
 
-The agent loop drives one analysis from selected match to verified final verdict.
 
-### Phases
+class JudgmentOutput(BaseModel):
+    reasoning_type: Literal["causal_analysis"]
+    hypothesis: str
+    status: Literal["supported", "partially_supported", "refuted", "unknown"]
+    confidence: float               # 0.0 to 1.0
+    evidence_ids: list[str]
+    explanation: str
 
-The required phase order is:
 
-1. `plan`
-2. `evidence`
-3. `judge`
-4. `pivot`
-5. `counterfactual`
-6. `attribution`
-7. `verdict`
-8. `self_check`
+class PivotMoment(BaseModel):
+    reasoning_type: Literal["comparison"]
+    over_or_ball: str               # e.g. "Over 14.3"
+    actual_event: str
+    state_before: str
+    state_after: str
+    win_probability_swing: str      # e.g. "-22%"
+    why_it_mattered: str
+    evidence_ids: list[str]
 
-Every model output must include both:
 
-- `phase`
-- `reasoning_type`
+class CounterfactualOutput(BaseModel):
+    reasoning_type: Literal["counterfactual"]
+    actual_event: str
+    counterfactual_assumption: str
+    estimated_effect: str
+    confidence: Literal["high", "medium", "low"]
+    evidence_ids: list[str]
+    caveat: str                     # Must be present
 
-### Reasoning Type Values
 
-Allowed `reasoning_type` values:
+class FactorAttribution(BaseModel):
+    reasoning_type: Literal["arithmetic"]
+    factors: list[dict]             # [{name, percentage, evidence_ids}]
+    total_pct: int                  # Must equal 100
 
-- `planning`
-- `lookup`
-- `comparison`
-- `causal_analysis`
-- `counterfactual`
-- `arithmetic`
-- `synthesis`
-- `verification`
-- `fallback`
 
-### Event Model
+class VerdictOutput(BaseModel):
+    reasoning_type: Literal["synthesis"]
+    headline: str
+    short_verdict: str
+    detailed_explanation: str
+    main_cause: str
+    secondary_causes: list[str]
+    pivot_summary: str
+    confidence: Literal["high", "medium", "low"]
+    evidence_ids: list[str]
 
-Trace events show the investigation. They are safe summaries, not raw chain-of-thought.
 
-```json
-{
-  "sequence": 1,
-  "phase": "evidence",
-  "reasoning_type": "lookup",
-  "event_type": "tool_request | tool_result | model_output | fallback",
-  "summary": "Checking powerplay performance for the losing team.",
-  "evidence_id": "EVID-001 | null",
-  "tool_name": "get_phase_performance | null"
-}
+class SelfCheckOutput(BaseModel):
+    reasoning_type: Literal["verification"]
+    checks: list[dict]              # [{check, passed, detail}]
+    all_passed: bool
+    issues_found: list[str]
 ```
 
-### Analysis State
+### Agent Event Model
 
-```json
-{
-  "analysis_id": "uuid",
-  "match_id": "string",
-  "losing_team": "string",
-  "status": "idle | running | complete | failed",
-  "error": "string | null",
-  "trace_events": [],
-  "evidence_ledger": [],
-  "hypotheses": [],
-  "pivot_moments": [],
-  "counterfactuals": [],
-  "factor_attribution": [],
-  "final_verdict": null,
-  "self_check": null
-}
+```python
+# agent/loop.py
+
+from dataclasses import dataclass
+from typing import Any, Literal
+
+@dataclass
+class AgentEvent:
+    """A single event emitted by the agent loop."""
+    phase: str                       # "plan", "evidence", "judge", etc.
+    reasoning_type: str              # Tag for display
+    summary: str                     # Human-readable one-line summary
+    data: dict[str, Any]             # Structured output (parsed from Gemini JSON)
+    tool_name: str | None = None     # If this event involved a tool call
+    tool_args: dict | None = None    # Tool call arguments
+    tool_result: dict | None = None  # Tool call result
 ```
 
-### Phase Output Contracts
+### Generator-Based Loop
 
-Plan output:
+```python
+# agent/loop.py (sketch)
 
-```json
-{
-  "phase": "plan",
-  "reasoning_type": "planning",
-  "hypotheses": ["Powerplay collapse"],
-  "investigation_order": ["Powerplay collapse"],
-  "planned_tools": ["get_phase_performance"],
-  "summary": "Selected five hypotheses from the fixed taxonomy."
-}
+from typing import Generator
+from google.genai import types
+from wicketwise.tools.declarations import (
+    TOOL_DECLARATIONS, TOOL_REGISTRY, create_genai_client,
+    gemini_generate_with_retry,
+)
+from wicketwise.agent.prompts import build_system_prompt
+from wicketwise.config import get_config
+
+def run_agent_loop(
+    match_id: str,
+    losing_team: str,
+    match_context: dict,
+) -> Generator[AgentEvent, None, None]:
+    """
+    Drive a multi-turn Gemini conversation through the reasoning phases.
+
+    Yields AgentEvent objects as the analysis progresses.
+    The caller is responsible for updating AnalysisState with each event.
+    """
+    config = get_config()
+    client = create_genai_client()
+
+    system_prompt = build_system_prompt(
+        match_id=match_id,
+        losing_team=losing_team,
+        match_context=match_context,
+    )
+
+    contents: list[types.Content] = []
+    gen_config = types.GenerateContentConfig(
+        system_instruction=system_prompt,
+        tools=[types.Tool(function_declarations=TOOL_DECLARATIONS)],
+        temperature=0.2,
+        response_mime_type="application/json",
+    )
+
+    # Initial user message to start investigation
+    contents.append(
+        types.Content(
+            role="user",
+            parts=[types.Part(text=(
+                f"Investigate why {losing_team} lost match {match_id}. "
+                "Begin with the Plan phase."
+            ))],
+        )
+    )
+
+    max_turns = 20  # Safety limit
+    for turn in range(max_turns):
+        response = gemini_generate_with_retry(
+            client,
+            model=config["gemini_model"],
+            contents=contents,
+            config=gen_config,
+        )
+
+        candidate = response.candidates[0]
+
+        # Process each part in the response
+        for part in candidate.content.parts:
+            # Handle tool calls
+            if part.function_call:
+                fc = part.function_call
+                tool_fn = TOOL_REGISTRY.get(fc.name)
+                if tool_fn is None:
+                    tool_result = {"error": f"Unknown tool: {fc.name}"}
+                else:
+                    tool_result = tool_fn(**fc.args)
+
+                yield AgentEvent(
+                    phase="evidence",
+                    reasoning_type="lookup",
+                    summary=f"Called {fc.name}",
+                    data=tool_result,
+                    tool_name=fc.name,
+                    tool_args=dict(fc.args),
+                    tool_result=tool_result,
+                )
+
+                # Add tool call and result to conversation
+                contents.append(candidate.content)
+                contents.append(
+                    types.Content(
+                        role="user",
+                        parts=[types.Part(
+                            function_response=types.FunctionResponse(
+                                name=fc.name,
+                                response=tool_result,
+                            )
+                        )],
+                    )
+                )
+
+            # Handle text (JSON) responses
+            elif part.text:
+                parsed = _parse_phase_output(part.text)
+                yield AgentEvent(
+                    phase=parsed.get("phase", "unknown"),
+                    reasoning_type=parsed.get("reasoning_type", "unknown"),
+                    summary=_summarize(parsed),
+                    data=parsed,
+                )
+
+                # Add assistant response to history
+                contents.append(candidate.content)
+
+                # Check for completion
+                if parsed.get("phase") == "self_check":
+                    return
+
+                # Prompt next phase
+                contents.append(
+                    types.Content(
+                        role="user",
+                        parts=[types.Part(text="Continue to the next phase.")],
+                    )
+                )
 ```
 
-Judgment output:
+### System Prompt Structure
 
-```json
-{
-  "phase": "judge",
-  "reasoning_type": "causal_analysis",
-  "hypothesis": "Powerplay collapse",
-  "status": "supported | partially_supported | refuted | unknown",
-  "confidence": 0.0,
-  "evidence_ids": ["EVID-001"],
-  "explanation": "Short cited explanation."
-}
+```python
+# agent/prompts.py (outline)
+
+SYSTEM_PROMPT_TEMPLATE = """
+You are WicketWise, an expert cricket match analyst. You investigate why
+a team lost a T20 match using structured reasoning and data tools.
+
+## Your reasoning process
+
+You MUST follow these phases in order:
+
+### Phase 1: Plan (reasoning_type: "planning")
+- Select 5-7 hypotheses from the fixed taxonomy below.
+- Prioritize by likely relevance given the match context.
+- List the tools you plan to call.
+- Output JSON with schema: {plan_schema}
+
+### Phase 2: Evidence (reasoning_type: "lookup")
+- Call tools to gather data for each hypothesis.
+- After receiving tool results, create evidence objects.
+- Each evidence object has an ID (EVID-001, EVID-002, ...).
+- Output JSON with schema: {evidence_schema}
+
+### Phase 3: Judge (reasoning_type: "causal_analysis")
+- Evaluate each hypothesis against collected evidence.
+- Assign status: supported, partially_supported, refuted, or unknown.
+- Assign confidence score (0.0-1.0).
+- Cite specific evidence IDs.
+- Output JSON with schema: {judgment_schema}
+
+### Phase 4: Pivot Moments (reasoning_type: "comparison")
+- Identify 2-3 decisive moments where the match shifted.
+- Include over/ball, what happened, state before/after, win probability swing.
+- Output JSON with schema: {pivot_schema}
+
+### Phase 5: Counterfactuals (reasoning_type: "counterfactual")
+- For each pivot moment, estimate what might have changed under a limited
+  alternate assumption.
+- ALWAYS label these as estimates, not facts.
+- Include a caveat on every counterfactual.
+- Output JSON with schema: {counterfactual_schema}
+
+### Phase 6: Attribution (reasoning_type: "arithmetic")
+- Assign percentage weights to confirmed causal factors.
+- Factors MUST sum to exactly 100%.
+- Only include factors with supporting evidence.
+- Output JSON with schema: {attribution_schema}
+
+### Phase 7: Verdict (reasoning_type: "synthesis")
+- Write a professional post-match verdict.
+- Include headline, main cause, secondary causes, pivot summary.
+- Every claim must reference evidence IDs.
+- Output JSON with schema: {verdict_schema}
+
+### Phase 8: Self-Check (reasoning_type: "verification")
+- Verify: all numerical claims cited, all causal claims cited,
+  factors sum to 100%, unsupported claims removed, counterfactuals
+  labeled as estimates.
+- Output JSON with schema: {self_check_schema}
+
+## Fixed Hypothesis Taxonomy
+
+Select from these hypotheses only:
+1. Powerplay collapse
+2. Middle-over slowdown
+3. Death-overs failure
+4. Top-order failure
+5. Finisher failure
+6. Bowling matchup failure
+7. Fielding or extras cost
+8. Toss or conditions factor
+9. Partnership breakdown
+10. Opponent outlier performance
+
+## Rules
+
+- NEVER invent statistics. All numbers must come from tool results.
+- ALWAYS output valid JSON matching the specified schema.
+- ALWAYS include reasoning_type in every output.
+- If a tool fails, note the failure and proceed with available data.
+- Do not expose raw chain-of-thought. Output structured analysis only.
+
+## Match Context
+
+Match ID: {match_id}
+Losing team: {losing_team}
+{match_context_block}
+"""
 ```
 
-Factor attribution output:
+### Error Handling and Fallback
 
-```json
-{
-  "phase": "attribution",
-  "reasoning_type": "arithmetic",
-  "factors": [
-    {
-      "name": "Powerplay collapse",
-      "percentage": 35,
-      "evidence_ids": ["EVID-001"]
-    }
-  ],
-  "total_pct": 100
-}
+- **Tool failure**: If a tool returns `{"error": ...}`, the agent notes the failure in the evidence phase and proceeds with remaining tools.
+- **Parse failure**: If Gemini returns non-JSON text, the loop attempts to extract JSON from the response. If extraction fails, it prompts Gemini to re-output in JSON format (max 2 retries per phase).
+- **Max turns**: The loop hard-stops after 20 turns to prevent runaway conversations.
+- **Gemini API failure**: The retry wrapper handles transient errors. If all retries fail, the analysis state is set to `"failed"` with the error message.
+
+---
+
+## 6. Backend API (FastAPI)
+
+### Route Definitions
+
+```python
+# main.py
+
+from fastapi import FastAPI, BackgroundTasks
+from fastapi.responses import HTMLResponse
+from pydantic import BaseModel
+import uuid
+
+from wicketwise.dashboard.app import build_dashboard
+from wicketwise.data.library import load_match_library
+from wicketwise.data.loader import load_summary
+from wicketwise.analysis.state import AnalysisState, analysis_store
+from wicketwise.analysis.renderer import render_status_response
+
+app = FastAPI(title="WicketWise")
+
+
+# --- Models ---
+
+class AnalyzeRequest(BaseModel):
+    match_id: str
+    losing_team: str
+
+
+class AnalyzeResponse(BaseModel):
+    analysis_id: str
+
+
+# --- Routes ---
+
+@app.get("/", response_class=HTMLResponse)
+def dashboard():
+    """Serve the Prefab UI dashboard as a self-contained HTML page."""
+    return HTMLResponse(build_dashboard().html())
+
+
+@app.get("/api/matches")
+def list_matches():
+    """Return the curated match library."""
+    matches = load_match_library()
+    return [m.model_dump() for m in matches]
+
+
+@app.get("/api/match-data/{match_id}")
+def get_match_data(match_id: str):
+    """Return match summary and innings progression data."""
+    summary = load_summary(match_id)
+    return summary.model_dump()
+
+
+@app.post("/api/analyze")
+def start_analysis(
+    request: AnalyzeRequest,
+    background_tasks: BackgroundTasks,
+):
+    """Start a background analysis and return an analysis_id."""
+    analysis_id = str(uuid.uuid4())
+    state = AnalysisState(
+        analysis_id=analysis_id,
+        match_id=request.match_id,
+        losing_team=request.losing_team,
+        status="running",
+    )
+    analysis_store[analysis_id] = state
+    background_tasks.add_task(
+        _run_analysis_background, analysis_id, request.match_id, request.losing_team
+    )
+    return AnalyzeResponse(analysis_id=analysis_id)
+
+
+@app.get("/api/status/{analysis_id}")
+def get_status(analysis_id: str):
+    """
+    Poll for analysis progress.
+
+    Returns the current analysis status and Prefab UI component trees
+    for each dashboard slot that has been updated.
+    """
+    state = analysis_store.get(analysis_id)
+    if state is None:
+        return {"error": "Analysis not found."}
+    return render_status_response(state)
 ```
 
-Verdict output:
+### Background Task Runner
 
-```json
-{
-  "phase": "verdict",
-  "reasoning_type": "synthesis",
-  "headline": "Short headline",
-  "short_verdict": "One paragraph verdict.",
-  "detailed_explanation": "Evidence-backed explanation.",
-  "main_cause": "Powerplay collapse",
-  "secondary_causes": ["Death-overs failure"],
-  "pivot_summary": "Key turning points.",
-  "confidence": "high | medium | low",
-  "evidence_ids": ["EVID-001"]
-}
+```python
+# main.py (continued)
+
+from wicketwise.agent.loop import run_agent_loop
+from wicketwise.data.loader import load_match_metadata
+
+def _run_analysis_background(
+    analysis_id: str, match_id: str, losing_team: str
+):
+    """Run the agent loop and update analysis state as events arrive."""
+    state = analysis_store[analysis_id]
+    try:
+        metadata = load_match_metadata(match_id)
+        match_context = metadata.model_dump()
+
+        for event in run_agent_loop(match_id, losing_team, match_context):
+            _update_state(state, event)
+
+        state.status = "complete"
+    except Exception as e:
+        state.status = "failed"
+        state.error = str(e)
+
+
+def _update_state(state: AnalysisState, event):
+    """Apply an agent event to the analysis state."""
+    state.trace_events.append({
+        "phase": event.phase,
+        "reasoning_type": event.reasoning_type,
+        "summary": event.summary,
+    })
+
+    if event.phase == "plan":
+        state.plan = event.data
+    elif event.phase == "evidence":
+        state.evidence_ledger.append(event.data)
+    elif event.phase == "judge":
+        state.hypotheses.append(event.data)
+    elif event.phase == "pivot":
+        state.pivot_moments.append(event.data)
+    elif event.phase == "counterfactual":
+        state.counterfactuals.append(event.data)
+    elif event.phase == "attribution":
+        state.factor_attribution = event.data
+    elif event.phase == "verdict":
+        state.final_verdict = event.data
+    elif event.phase == "self_check":
+        state.self_check = event.data
 ```
 
-Self-check output:
+### In-Memory Analysis State Store
 
-```json
-{
-  "phase": "self_check",
-  "reasoning_type": "verification",
-  "checks": [
-    {
-      "name": "All numerical claims cited",
-      "status": "pass | warning | fail",
-      "detail": "All numbers reference evidence IDs."
-    }
-  ],
-  "all_passed": true,
-  "issues_found": []
-}
+```python
+# analysis/state.py
+
+from dataclasses import dataclass, field
+from typing import Any
+
+@dataclass
+class AnalysisState:
+    analysis_id: str
+    match_id: str
+    losing_team: str
+    status: str = "idle"              # idle | running | complete | failed
+    error: str | None = None
+    plan: dict | None = None
+    trace_events: list[dict] = field(default_factory=list)
+    evidence_ledger: list[dict] = field(default_factory=list)
+    hypotheses: list[dict] = field(default_factory=list)
+    pivot_moments: list[dict] = field(default_factory=list)
+    counterfactuals: list[dict] = field(default_factory=list)
+    factor_attribution: dict | None = None
+    final_verdict: dict | None = None
+    self_check: dict | None = None
+
+# Global in-memory store (single-process MVP)
+analysis_store: dict[str, AnalysisState] = {}
 ```
 
-### Agent Rules
+---
 
-- Select at least five hypotheses from the fixed taxonomy.
-- Never invent statistics. All numbers must come from tool results or provided match metadata.
-- Tool-call requests and tool results are trace events.
-- Evidence ledger rows are created only after tool results are normalized into evidence objects.
-- Final verdict claims must cite evidence IDs.
-- Factor attribution must sum to 100.
-- Unsupported factors must not receive attribution.
-- If a tool fails, continue with available evidence and show uncertainty.
-- Keep deterministic mock mode available for tests and offline demos.
+## 7. Dashboard UI (Prefab UI)
 
-## 4. Prefab UI Design
+### Architecture
 
-The dashboard should feel like a live AI analysis workspace, built from standard Prefab UI components.
+The dashboard is a single `PrefabApp` served as HTML from `GET /`. It uses:
 
-### Prefab Patterns
+- **Slots** for dynamic content injection (server builds Prefab component trees, client renders them)
+- **SetInterval** for polling analysis progress
+- **Fetch** for API calls from the browser
+- **Rx** expressions for reactive state bindings
+- **ForEach** for rendering lists (trace events, evidence rows, hypothesis cards)
+- **If/Else** for conditional rendering based on analysis status
 
-- Use `PrefabApp.html()` for the root HTML route.
-- Use `Fetch.get` and `Fetch.post` for API calls.
-- Use `SetState` to write results into client state.
-- Use `SetInterval` to poll `/api/status/{analysis_id}` while analysis is running.
-- Use `Slot` for server-rendered component fragments returned by status polling.
-- Use `PrefabApp.to_json()` for tests that inspect component trees.
+### Full Dashboard Layout
 
-### Client State
+```python
+# dashboard/app.py
+
+from prefab_ui.app import PrefabApp
+from prefab_ui.components import *
+from prefab_ui.actions import Fetch, SetState, SetInterval, ShowToast
+from prefab_ui.rx import Rx, RESULT, ERROR, EVENT
+
+def build_dashboard() -> PrefabApp:
+
+    status = Rx("analysis_status")
+    match_id = Rx("selected_match_id")
+
+    with Column(gap=6, css_class="max-w-7xl mx-auto p-6") as view:
+
+        # ── Top Area ─────────────────────────────────
+        _build_header(match_id, status)
+
+        # ── Match Summary (shown after match selection) ──
+        with If(f"{match_id} != ''"):
+            Slot("match_summary_slot")
+
+        # ── Main Dashboard (shown during/after analysis) ──
+        with If(f"{status} == 'running' || {status} == 'complete'"):
+
+            # Worm chart + Reasoning trace side by side
+            with Grid(columns={"default": 1, "lg": [3, 2]}, gap=4):
+                Slot("worm_chart_slot")
+                Slot("trace_slot")
+
+            # Hypothesis cards + Evidence ledger
+            with Grid(columns={"default": 1, "lg": 2}, gap=4):
+                Slot("hypotheses_slot")
+                Slot("evidence_slot")
+
+            # Factor attribution
+            Slot("attribution_slot")
+
+            # Pivot + Counterfactual cards
+            with Grid(columns={"default": 1, "md": 2}, gap=4):
+                Slot("pivots_slot")
+                Slot("counterfactuals_slot")
+
+            # Verdict + Self-check
+            Slot("verdict_slot")
+            Slot("self_check_slot")
+
+    return PrefabApp(
+        title="WicketWise",
+        view=view,
+        state={
+            "selected_match_id": "",
+            "selected_match": None,
+            "matches": [],
+            "analysis_status": "idle",
+            "analysis_id": "",
+            # Slot content (populated by server during polling)
+            "match_summary_slot": None,
+            "worm_chart_slot": None,
+            "trace_slot": None,
+            "hypotheses_slot": None,
+            "evidence_slot": None,
+            "attribution_slot": None,
+            "pivots_slot": None,
+            "counterfactuals_slot": None,
+            "verdict_slot": None,
+            "self_check_slot": None,
+        },
+        on_mount=Fetch.get(
+            "/api/matches",
+            on_success=SetState("matches", RESULT),
+        ),
+    )
+```
+
+### Header Component
+
+```python
+def _build_header(match_id, status):
+    with Card():
+        with CardHeader():
+            CardTitle("WicketWise")
+            CardDescription(
+                "Watch an AI analyst investigate the match, not just summarize it."
+            )
+
+        with CardContent():
+            with Row(gap=4, align="end"):
+                # Match selector dropdown
+                with Select(
+                    name="selected_match_id",
+                    placeholder="Select a match...",
+                ):
+                    with ForEach("matches") as match:
+                        SelectOption(
+                            value=match.match_id,
+                            label=f"{match.team_1} vs {match.team_2} — {match.date}",
+                        )
+
+                # Load match data when selected
+                Button(
+                    "Load Match",
+                    variant="secondary",
+                    on_click=Fetch.get(
+                        f"/api/match-data/{match_id}",
+                        on_success=[
+                            SetState("selected_match", RESULT),
+                            # Server will render match summary component tree
+                            # but for MVP, we can build it client-side
+                        ],
+                    ),
+                    disabled=(match_id == "").then("true", "false"),
+                )
+
+                # Analyze button
+                Button(
+                    f"Analyze why {Rx('selected_match.loser')} lost",
+                    variant="default",
+                    on_click=[
+                        SetState("analysis_status", "running"),
+                        Fetch.post(
+                            "/api/analyze",
+                            body={
+                                "match_id": f"{match_id}",
+                                "losing_team": "{{ selected_match.loser }}",
+                            },
+                            on_success=[
+                                SetState("analysis_id", RESULT.analysis_id),
+                                # Start polling
+                                SetInterval(
+                                    2000,
+                                    while_="{{ analysis_status == 'running' }}",
+                                    on_tick=Fetch.get(
+                                        "/api/status/{{ analysis_id }}",
+                                        on_success=_apply_status_updates(),
+                                    ),
+                                ),
+                            ],
+                            on_error=[
+                                SetState("analysis_status", "failed"),
+                                ShowToast(ERROR, variant="error"),
+                            ],
+                        ),
+                    ],
+                    disabled=(status == "running").then("true", "false"),
+                )
+
+        # Progress indicator
+        with If("{{ analysis_status == 'running' }}"):
+            with CardFooter():
+                Loader(size="sm")
+                Text("Analysis in progress...")
+
+        with If("{{ analysis_status == 'complete' }}"):
+            with CardFooter():
+                Badge("Analysis Complete", variant="success")
+
+
+def _apply_status_updates():
+    """Return actions to apply polling response to slot states."""
+    return [
+        SetState("analysis_status", RESULT.status),
+        SetState("match_summary_slot", RESULT.match_summary_slot),
+        SetState("worm_chart_slot", RESULT.worm_chart_slot),
+        SetState("trace_slot", RESULT.trace_slot),
+        SetState("hypotheses_slot", RESULT.hypotheses_slot),
+        SetState("evidence_slot", RESULT.evidence_slot),
+        SetState("attribution_slot", RESULT.attribution_slot),
+        SetState("pivots_slot", RESULT.pivots_slot),
+        SetState("counterfactuals_slot", RESULT.counterfactuals_slot),
+        SetState("verdict_slot", RESULT.verdict_slot),
+        SetState("self_check_slot", RESULT.self_check_slot),
+    ]
+```
+
+### Component Mapping Table
+
+| Product Feature (Spec Section) | Prefab UI Components |
+|-------------------------------|---------------------|
+| **9.1 Match Selector** | `Select` + `SelectOption` via `ForEach("matches")`, `Button` for load/analyze |
+| **9.2 Match Summary Header** | `Card` + `CardHeader` + `Grid` of `Metric` components (teams, scores, venue, toss, margin) + `Badge` for result |
+| **9.3 Auditable Reasoning Trace** | `Card` containing `ForEach` over trace events → `Row` with `Badge` (reasoning type) + `Text` (summary) + `Muted` (sequence number) |
+| **9.4 Evidence Ledger** | `DataTable` with columns: Evidence ID, Source Tool, Claim, Confidence (`Badge`), Related Hypothesis, Used in Verdict |
+| **9.5 Hypothesis Cards** | `ForEach` → `Card` with `CardTitle` (hypothesis), `Badge` (status, variant mapped to status), `Progress` (confidence), `Text` (explanation), evidence ID references |
+| **9.6 Worm Graph** | `LineChart` with two `ChartSeries` (innings 1 progression, innings 2 progression), `x_axis="over"` |
+| **9.7 Pivot Moment Cards** | `ForEach` → `Card` with `Badge("Pivot")`, over/ball, actual event, state before/after, win probability swing, `Muted` (evidence IDs) |
+| **9.8 Counterfactual Cards** | `ForEach` → `Card` with `Badge("Estimate", variant="warning")`, actual vs counterfactual, estimated effect, caveat in `Muted` |
+| **9.9 Factor Attribution** | `BarChart(horizontal=True)` with single series showing percentage per factor, or `ForEach` → `Row` with `Text` (factor name) + `Progress` (percentage) |
+| **9.10 Final Verdict** | Large `Card` with `H2` (headline), `Badge` (confidence), `Lead` (short verdict), `P` (detailed explanation), `Muted` (evidence references) |
+| **9.11 Self-Check Panel** | `Card` with `ForEach` over checks → `Row` with `Badge` (pass/warning/fail variant) + `Text` (check name) + `Muted` (detail) |
+
+---
+
+## 8. State Model
+
+### Client-Side State (Prefab UI)
+
+Initial state set in `PrefabApp`:
 
 ```json
 {
-  "matches": [],
   "selected_match_id": "",
   "selected_match": null,
-  "analysis_id": "",
+  "matches": [],
   "analysis_status": "idle",
-  "error": null,
+  "analysis_id": "",
   "match_summary_slot": null,
-  "progression_slot": null,
+  "worm_chart_slot": null,
   "trace_slot": null,
-  "evidence_slot": null,
   "hypotheses_slot": null,
+  "evidence_slot": null,
+  "attribution_slot": null,
   "pivots_slot": null,
   "counterfactuals_slot": null,
-  "attribution_slot": null,
   "verdict_slot": null,
   "self_check_slot": null
 }
 ```
 
-### UI Regions
+**State field roles:**
 
-Top region:
+| Field | Type | Purpose |
+|-------|------|---------|
+| `selected_match_id` | `string` | Currently selected match in the dropdown |
+| `selected_match` | `object \| null` | Full match summary data for display |
+| `matches` | `array` | List of curated matches from `/api/matches` |
+| `analysis_status` | `string` | Controls UI visibility: `"idle"`, `"running"`, `"complete"`, `"failed"` |
+| `analysis_id` | `string` | UUID returned by `/api/analyze`, used in polling URL |
+| `*_slot` | `object \| null` | Prefab component trees injected by the server via polling |
 
-- Product title
-- Match selector
-- Match summary
-- Analyze button
-- Running/complete/failed status badge
+### Server-Side Analysis State
 
-Main region:
+The `AnalysisState` dataclass (defined in Section 6) tracks all agent outputs. The renderer (Section 8.1 below) converts this state into Prefab component trees that the client injects via Slots.
 
-- Simplified innings progression `LineChart`
-- Auditable reasoning trace
+### Slot-Based Rendering Flow
 
-Middle region:
-
-- Hypothesis cards
-- Evidence `DataTable`
-- Factor attribution progress bars or bar chart
-
-Bottom region:
-
-- Pivot cards
-- Counterfactual cards
-- Final verdict panel
-- Self-check panel
-
-### Component Choices
-
-| Product Need | Prefab Component |
-| --- | --- |
-| Match selection | `Select`, `Button`, `Card` |
-| Match summary | `Card`, `Metric`, `Badge` |
-| Reasoning trace | `Card`, `Column`, `Row`, `Badge`, `Text`, `Muted` |
-| Evidence ledger | `DataTable`, `DataTableColumn` |
-| Hypotheses | `Card`, `Badge`, `Progress` |
-| Progression chart | `LineChart`, `ChartSeries` |
-| Pivot moments | `Card`, `Badge` |
-| Counterfactuals | `Card`, warning `Badge` |
-| Attribution | `Progress` rows or `BarChart` |
-| Verdict | large `Card`, `H2`, `Lead`, `P` |
-| Self-check | `Card`, checklist rows, pass/warning/fail badges |
-
-Avoid custom React, D3, or bespoke charting in the MVP. If Prefab charting cannot display an interaction, use a simpler static chart and make the evidence visible elsewhere.
-
-## 5. API Design
-
-### `GET /`
-
-Returns the Prefab UI dashboard HTML.
-
-### `GET /api/matches`
-
-Returns curated match library rows from BigQuery.
-
-### `GET /api/match-data/{match_id}`
-
-Returns match summary and progression data for selected match.
-
-404 behavior:
-
-```json
-{
-  "detail": "Match not found."
-}
+```
+1. Agent loop yields AgentEvent
+2. Background task updates AnalysisState fields
+3. Client polls GET /api/status/{analysis_id}
+4. Server calls render_status_response(state):
+   - For each AnalysisState field that has data:
+     - Build Prefab component tree (Python objects)
+     - Serialize to JSON dict (via .model_dump())
+   - Return JSON with slot keys + status
+5. Client applies SetState for each slot
+6. Prefab UI Slot components re-render with new trees
 ```
 
-### `POST /api/analyze`
+### Renderer (Analysis State → Prefab Component Trees)
 
-Request:
+```python
+# analysis/renderer.py
 
-```json
-{
-  "match_id": "string"
-}
+from prefab_ui.components import *
+
+def render_status_response(state) -> dict:
+    """Convert AnalysisState to a dict of Prefab component trees for each slot."""
+    response = {
+        "status": state.status,
+        "match_summary_slot": None,
+        "worm_chart_slot": None,
+        "trace_slot": None,
+        "hypotheses_slot": None,
+        "evidence_slot": None,
+        "attribution_slot": None,
+        "pivots_slot": None,
+        "counterfactuals_slot": None,
+        "verdict_slot": None,
+        "self_check_slot": None,
+    }
+
+    # Build component trees for populated fields
+    if state.trace_events:
+        response["trace_slot"] = _render_trace(state.trace_events)
+
+    if state.evidence_ledger:
+        response["evidence_slot"] = _render_evidence(state.evidence_ledger)
+
+    if state.hypotheses:
+        response["hypotheses_slot"] = _render_hypotheses(state.hypotheses)
+
+    if state.pivot_moments:
+        response["pivots_slot"] = _render_pivots(state.pivot_moments)
+
+    if state.counterfactuals:
+        response["counterfactuals_slot"] = _render_counterfactuals(
+            state.counterfactuals
+        )
+
+    if state.factor_attribution:
+        response["attribution_slot"] = _render_attribution(
+            state.factor_attribution
+        )
+
+    if state.final_verdict:
+        response["verdict_slot"] = _render_verdict(state.final_verdict)
+
+    if state.self_check:
+        response["self_check_slot"] = _render_self_check(state.self_check)
+
+    if state.error:
+        response["error"] = state.error
+
+    return response
 ```
 
-Response:
+Each `_render_*` function constructs Prefab UI components in Python (using the context manager DSL) and serializes them to JSON dicts suitable for Slot injection. For example:
 
-```json
-{
-  "analysis_id": "uuid",
-  "status": "running"
-}
+```python
+def _render_trace(trace_events: list[dict]) -> dict:
+    """Build a scrollable trace card from accumulated events."""
+    # Approach: build a static component tree with all current events
+    # (not ForEach, since this is server-rendered, not state-bound)
+    with Card() as card:
+        with CardHeader():
+            CardTitle("Auditable Reasoning Trace")
+            Badge(f"{len(trace_events)} events", variant="secondary")
+        with CardContent():
+            with Column(gap=2, css_class="max-h-96 overflow-y-auto"):
+                for i, event in enumerate(trace_events):
+                    _status_variant = {
+                        "planning": "default",
+                        "lookup": "secondary",
+                        "causal_analysis": "success",
+                        "comparison": "warning",
+                        "counterfactual": "warning",
+                        "synthesis": "success",
+                        "verification": "default",
+                    }.get(event["reasoning_type"], "default")
+                    with Row(gap=2, align="center"):
+                        Muted(f"#{i + 1}")
+                        Badge(
+                            event["reasoning_type"],
+                            variant=_status_variant,
+                        )
+                        Text(event["summary"])
+    return card.model_dump()
 ```
 
-Server behavior:
+---
 
-- Validate `match_id`.
-- Load match metadata from BigQuery.
-- Derive `losing_team` from metadata.
-- Create `AnalysisState`.
-- Start background analysis task.
+## 9. Real-Time Updates
 
-### `GET /api/status/{analysis_id}`
+### Polling Mechanism
 
-Returns status, error if present, and current slot component trees.
+The dashboard uses Prefab UI's `SetInterval` with a `while_` condition to poll for analysis progress.
 
-```json
-{
-  "status": "running",
-  "error": null,
-  "trace_slot": {},
-  "evidence_slot": {},
-  "hypotheses_slot": {},
-  "verdict_slot": null
-}
+**Trigger**: When the user clicks "Analyze", the `on_success` handler of the `Fetch.post("/api/analyze")` call starts a polling interval:
+
+```python
+SetInterval(
+    2000,                                          # Poll every 2 seconds
+    while_="{{ analysis_status == 'running' }}",   # Stop when status changes
+    on_tick=Fetch.get(
+        "/api/status/{{ analysis_id }}",
+        on_success=[
+            SetState("analysis_status", RESULT.status),
+            SetState("trace_slot", RESULT.trace_slot),
+            SetState("hypotheses_slot", RESULT.hypotheses_slot),
+            SetState("evidence_slot", RESULT.evidence_slot),
+            SetState("worm_chart_slot", RESULT.worm_chart_slot),
+            SetState("attribution_slot", RESULT.attribution_slot),
+            SetState("pivots_slot", RESULT.pivots_slot),
+            SetState("counterfactuals_slot", RESULT.counterfactuals_slot),
+            SetState("verdict_slot", RESULT.verdict_slot),
+            SetState("self_check_slot", RESULT.self_check_slot),
+        ],
+    ),
+)
 ```
 
-For unknown IDs, return 404.
+### Auto-Stop Conditions
+
+The polling interval stops automatically when:
+
+1. **Analysis completes**: Server returns `status: "complete"` → client sets `analysis_status = "complete"` → `while_` condition fails → interval stops.
+2. **Analysis fails**: Server returns `status: "failed"` → same mechanism.
+3. **SetInterval termination**: Prefab UI's `SetInterval` re-evaluates `while_` each tick. When it evaluates to falsy, the interval is cleared.
+
+### Update Sequence (User-Visible)
+
+```
+t=0s   User clicks "Analyze" → status = "running", loader appears
+t=2s   Poll: trace has 2 planning events → trace slot updates
+t=4s   Poll: trace has 5 events, 2 evidence rows → trace + evidence update
+t=6s   Poll: 3 hypotheses judged → hypothesis cards appear
+t=8s   Poll: worm chart data available → chart renders
+t=10s  Poll: pivot moments identified → pivot cards appear
+t=12s  Poll: counterfactuals computed → counterfactual cards appear
+t=14s  Poll: factor attribution ready → bar chart renders
+t=16s  Poll: verdict generated → verdict panel appears
+t=18s  Poll: self-check complete, status="complete" → self-check renders,
+       polling stops, "Analysis Complete" badge appears
+```
+
+---
+
+## 10. Configuration & Dependencies
+
+### Environment Variables
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `GEMINI_API_KEY` | Yes | — | Google AI Studio API key |
+| `GEMINI_MODEL` | No | `gemini-2.0-flash-lite` | Gemini model identifier |
+| `HOST` | No | `0.0.0.0` | FastAPI server host |
+| `PORT` | No | `8000` | FastAPI server port |
+
+### Configuration Module
+
+```python
+# config.py
+
+import os
+
+_DEFAULTS = {
+    "gemini_model": "gemini-2.0-flash-lite",
+    "host": "0.0.0.0",
+    "port": "8000",
+}
+
+def get_config() -> dict[str, str]:
+    return {
+        "gemini_api_key": os.environ["GEMINI_API_KEY"],
+        "gemini_model": os.environ.get("GEMINI_MODEL", _DEFAULTS["gemini_model"]),
+        "host": os.environ.get("HOST", _DEFAULTS["host"]),
+        "port": os.environ.get("PORT", _DEFAULTS["port"]),
+    }
+```
+
+### pyproject.toml
 
-## 6. Phase-Wise Implementation Plan
+```toml
+[project]
+name = "wicketwise"
+version = "0.1.0"
+description = "AI cricket match analyst — structured reasoning demo"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.30.0",
+    "google-genai>=1.0.0",
+    "prefab-ui>=0.1.0",
+    "pydantic>=2.0.0",
+    "tenacity>=9.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "httpx>=0.27.0",
+    "ruff>=0.7.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/wicketwise"]
+
+[tool.ruff]
+line-length = 99
+target-version = "py311"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+```
+
+### Setup Instructions
+
+```bash
+# Clone / enter project directory
+cd WicketWise
+
+# Install dependencies
+uv sync
 
-Each phase should produce a working app state that can be tested and shown as an incremental demo.
+# Set environment variable
+export GEMINI_API_KEY="your-api-key-here"
 
-### Phase 1: App Shell + Prefab Spike
+# Run the server
+uv run uvicorn wicketwise.main:app --host 0.0.0.0 --port 8000
 
-Goal: prove the app scaffold, FastAPI route, and Prefab rendering path.
+# Open browser
+open http://localhost:8000
+```
 
-Implementation:
+---
 
-- Create `pyproject.toml` and `src/wicketwise` package.
-- Add FastAPI `GET /` route.
-- Build `dashboard/app.py` with a real `PrefabApp`.
-- Render a match selector placeholder, shell layout, static trace panel, and empty dashboard slots.
-- Add minimal `config.py`.
+## 11. Implementation Sequence
 
-Demo:
+### Phase 1: Foundation
 
-- Run `uv run uvicorn wicketwise.main:app --reload`.
-- Open the browser and see WicketWise shell with real Prefab components.
+1. **Project scaffolding**: Create `pyproject.toml`, `src/wicketwise/` module structure, empty `__init__.py` files.
+2. **Data models**: Implement `data/models.py` with all Pydantic models.
+3. **Mock data**: Create `data/matches/` with 2-3 curated match JSON files for development.
+4. **Data loader**: Implement `data/loader.py` and `data/library.py`.
+5. **Configuration**: Implement `config.py`.
 
-Tests:
+### Phase 2: Tools & Agent
 
-- App imports successfully.
-- `GET /` returns HTML.
-- `build_dashboard().to_json()` contains WicketWise title, selector area, trace slot, and core dashboard slots.
+6. **Tool implementations**: Implement `tools/cricket.py` — all 6 tool functions reading from local JSON.
+7. **Tool declarations**: Implement `tools/declarations.py` — `TOOL_DECLARATIONS`, `TOOL_REGISTRY`, Gemini client setup, retry wrapper.
+8. **Agent schemas**: Implement `agent/schemas.py` — Pydantic models for each phase output.
+9. **System prompt**: Implement `agent/prompts.py` — full prompt template with phase instructions and JSON schemas.
+10. **Agent loop**: Implement `agent/loop.py` — generator-based multi-turn conversation.
 
-Acceptance:
+### Phase 3: API & State
 
-- No BigQuery or Gemini dependency is needed in this phase.
-- Existing `technical_spec.md` remains unchanged.
+11. **Analysis state**: Implement `analysis/state.py` — `AnalysisState` dataclass and in-memory store.
+12. **FastAPI routes**: Implement `main.py` — all endpoints, background task runner.
+13. **Verify agent loop**: Run end-to-end with a test match, confirm events flow correctly.
 
-### Phase 2: BigQuery Match Library
+### Phase 4: Dashboard
 
-Goal: load curated matches and match summaries from BigQuery-backed repository functions.
+14. **Dashboard skeleton**: Implement `dashboard/app.py` — `PrefabApp` with Grid layout, Slots, match selector, polling setup.
+15. **Renderer**: Implement `analysis/renderer.py` — convert `AnalysisState` → Prefab component trees for each slot.
+16. **Integration test**: Verify polling loop works: select match → analyze → watch slots populate.
 
-Implementation:
+### Phase 5: Polish
 
-- Add BigQuery config and client wrapper.
-- Add repository functions:
-  - `list_matches()`
-  - `get_match_summary(match_id)`
-  - `get_match_progression(match_id)`
-- Add `/api/matches` and `/api/match-data/{match_id}` routes.
-- Wire match selector `on_mount` to `Fetch.get("/api/matches")`.
-- Wire selected match loading to `Fetch.get("/api/match-data/{match_id}")`.
-- Add local fixtures and fake repository/client for tests.
+17. **Expand match library**: Add remaining curated matches (target 8-12 total).
+18. **Worm chart**: Wire up `LineChart` with innings progression data.
+19. **Visual refinement**: Adjust card layouts, badge variants, spacing, responsive breakpoints.
+20. **Error handling**: Add user-facing error messages for failed analyses, missing matches.
+21. **Demo validation**: Run full demo script (product spec Section 14) end-to-end with 3+ matches.
 
-Demo:
+---
 
-- Match selector loads curated matches.
-- Selecting a match displays match summary and basic progression data.
+## 12. Verification Checklist
 
-Tests:
+### Product Feature Coverage
 
-- Mocked BigQuery rows parse into expected match objects.
-- `/api/matches` returns curated rows.
-- `/api/match-data/{match_id}` returns summary and progression.
-- Unknown match ID returns 404.
+| Product Spec Section | Technical Design Location | Status |
+|---------------------|--------------------------|--------|
+| 9.1 Match Selector | Section 7: `Select` + `ForEach` + `Button` | Covered |
+| 9.2 Match Summary Header | Section 7: `Card` + `Metric` components in `match_summary_slot` | Covered |
+| 9.3 Auditable Reasoning Trace | Section 7 & 8: `trace_slot` with `ForEach` over trace events | Covered |
+| 9.4 Evidence Ledger | Section 7: `DataTable` in `evidence_slot` | Covered |
+| 9.5 Hypothesis Cards | Section 7: `ForEach` → `Card` with `Badge` + `Progress` in `hypotheses_slot` | Covered |
+| 9.6 Worm Graph | Section 7: `LineChart` with two series in `worm_chart_slot` | Covered |
+| 9.7 Pivot Moment Cards | Section 7: `ForEach` → `Card` in `pivots_slot` | Covered |
+| 9.8 Counterfactual Cards | Section 7: `ForEach` → `Card` with `Badge("Estimate")` in `counterfactuals_slot` | Covered |
+| 9.9 Factor Attribution | Section 7: `BarChart(horizontal=True)` or `Progress` bars in `attribution_slot` | Covered |
+| 9.10 Final Verdict | Section 7: Large `Card` with `H2`, `Badge`, `Lead`, `P` in `verdict_slot` | Covered |
+| 9.11 Self-Check Panel | Section 7: `ForEach` over checks → `Badge` (pass/fail) in `self_check_slot` | Covered |
 
-Acceptance:
+### Prefab UI Component Verification
 
-- Runtime path is BigQuery-backed.
-- Tests do not require live BigQuery.
+All referenced Prefab UI components exist in the framework:
 
-### Phase 3: Cricket Data Tools
+| Component | Verified In |
+|-----------|------------|
+| `PrefabApp`, `Slot` | `prefab_ui/app.py`, `prefab_ui/components/slot.py` |
+| `Grid`, `GridItem`, `Row`, `Column` | `prefab_ui/components/grid.py`, layout modules |
+| `Card`, `CardHeader`, `CardTitle`, `CardDescription`, `CardContent`, `CardFooter` | `prefab_ui/components/card.py` |
+| `Select`, `SelectOption` | `prefab_ui/components/select.py` |
+| `Button`, `Badge`, `Text`, `Muted`, `H2`, `Lead`, `P` | Typography and display modules |
+| `DataTable`, `DataTableColumn` | `prefab_ui/components/data_table.py` |
+| `LineChart`, `BarChart`, `ChartSeries` | `prefab_ui/components/charts/` |
+| `Progress`, `Metric`, `Loader` | Data display modules |
+| `ForEach`, `If`, `Else` | `prefab_ui/components/control_flow/` |
+| `Fetch`, `SetState`, `SetInterval`, `ShowToast` | `prefab_ui/actions/` |
+| `Rx`, `RESULT`, `ERROR`, `EVENT` | `prefab_ui/rx/` |
 
-Goal: implement all deterministic cricket data tools over the BigQuery repository.
+### Data Consistency
 
-Implementation:
+| Concern | Verification |
+|---------|-------------|
+| State model ↔ API responses | `/api/status` returns keys matching client state slot names |
+| API responses ↔ Component bindings | Renderer builds component trees from `AnalysisState` fields; Slots inject by key |
+| Tool outputs ↔ Agent schemas | Tool functions return dicts matching expected evidence/data structures |
+| Agent schemas ↔ Renderer inputs | `AnalysisState` fields match agent phase outputs; renderer reads these fields |
 
-- Add tool functions:
-  - `get_match_summary`
-  - `get_innings_progression`
-  - `get_phase_performance`
-  - `get_partnerships`
-  - `get_bowling_matchups`
-  - `get_extras_summary`
-  - `get_pivot_candidates`
-- Add tool declarations for Gemini function calling.
-- Keep tool outputs as plain dicts.
-- Add a simple evidence preview route or renderer section to show tool-backed data before the agent is live.
+### Mock Data → BigQuery Swap Path
 
-Demo:
+The data layer is designed for clean replacement:
 
-- Selected match displays summary, progression chart data, and raw tool-backed evidence previews.
-
-Tests:
-
-- Each tool returns fixture-backed structured output.
-- Invalid match ID returns explicit error object.
-- Missing optional data is represented as unavailable, not fabricated.
-- Pivot tools use `win_probability_swing` only if fixture/BigQuery data provides it.
-
-Acceptance:
-
-- Tools never return made-up defaults for missing statistics.
-- Tool outputs are independent of Prefab UI.
-
-### Phase 4: Agent Schemas + Mock Agent Loop
-
-Goal: prove the full analysis state machine and dashboard flow without Gemini.
-
-Implementation:
-
-- Add Pydantic schemas for all phase outputs.
-- Add `AnalysisState` and in-memory store.
-- Add `AgentEvent` model.
-- Implement deterministic mock loop using fixture/tool data.
-- Add `/api/analyze` and `/api/status/{analysis_id}`.
-- Implement renderers for trace, evidence, hypotheses, pivots, attribution, verdict, and self-check slots.
-
-Demo:
-
-- Clicking Analyze starts mock analysis.
-- Polling fills the dashboard from trace through final self-check.
-
-Tests:
-
-- Phase schemas require `phase` and `reasoning_type`.
-- Evidence ledger contains only normalized evidence objects.
-- Tool requests and raw tool results appear only in trace events.
-- Attribution percentages sum to 100.
-- Polling transitions from `running` to `complete`.
-
-Acceptance:
-
-- The app can demo the full product flow offline in mock mode.
-- No Gemini API call is required.
-
-### Phase 5: Gemini Tool-Using Agent
-
-Goal: replace mock reasoning with Gemini tool use while keeping mock mode available.
-
-Implementation:
-
-- Add Gemini client factory and retry wrapper.
-- Add system prompt with:
-  - fixed hypothesis taxonomy
-  - ordered phases
-  - JSON-only phase outputs
-  - explicit tool/evidence separation
-  - no raw chain-of-thought
-  - fallback rules for missing evidence
-- Implement tool-call handling.
-- Normalize successful tool results into evidence objects.
-- Add JSON parse/repair path with bounded retries.
-- Enforce max-turn limit.
-- Use `ANALYSIS_MODE=mock` to run deterministic loop.
-
-Demo:
-
-- Run live Gemini analysis on one curated match.
-- UI shows tool requests, tool results, evidence IDs, judgments, verdict, and self-check.
-
-Tests:
-
-- Mocked Gemini function-call loop.
-- JSON repair path.
-- Tool failure path.
-- Max-turn stop marks analysis failed with a useful error.
-- Final verdict references evidence IDs.
-
-Acceptance:
-
-- Live mode demonstrates real tool use.
-- Test suite remains offline and deterministic.
-
-### Phase 6: Full Dashboard Polish
-
-Goal: make the dashboard demo-ready while staying inside Prefab UI.
-
-Implementation:
-
-- Build polished components for:
-  - match summary header
-  - reasoning trace
-  - evidence table
-  - hypothesis cards
-  - progression chart
-  - pivot cards
-  - counterfactual cards
-  - factor attribution
-  - final verdict
-  - self-check panel
-- Use laptop-first grid layout.
-- Add loading, failed, and complete states.
-- Keep charting pragmatic: LineChart first, no custom React/D3.
-
-Demo:
-
-- Full end-to-end analysis works for at least three curated matches.
-
-Tests:
-
-- Component-tree assertions via `PrefabApp.to_json()`.
-- Route-level integration tests.
-- Mocked end-to-end analysis test.
-- UI status states render expected badges and slots.
-
-Acceptance:
-
-- Evaluator can understand the process from the dashboard alone.
-- Evidence and self-check panels are visible as final payoff.
-
-### Phase 7: Demo Readiness
-
-Goal: make the MVP repeatable from a fresh checkout.
-
-Implementation:
-
-- Add setup instructions.
-- Add BigQuery table/view expectations and required environment variables.
-- Add curated metadata for 8-12 T20 matches.
-- Add demo script with recommended three-match path.
-- Add optional live smoke commands for BigQuery and Gemini.
-- Document default test commands.
-
-Demo:
-
-- From fresh server start, select match and complete one-click analysis reliably.
-
-Tests:
-
-- Standard test suite runs without live BigQuery or live Gemini.
-- Three-match mocked demo suite passes.
-- Optional live smoke command verifies credentials and one real match.
-- Lint and format checks are documented.
-
-Acceptance:
-
-- MVP is ready for a live demo.
-- The README/setup path is clear enough for another developer to run.
-
-## 7. Verification Strategy
-
-### Standard Offline Checks
-
-These checks should be required before each implementation phase is considered complete:
-
-- Unit tests for new data, tool, agent, or renderer behavior.
-- FastAPI route tests with `httpx` test client.
-- Prefab component-tree tests using `to_json()`.
-- Mocked BigQuery tests.
-- Mocked Gemini tests where agent behavior is involved.
-
-### Optional Live Checks
-
-These checks are useful before demos but should not be required in normal CI:
-
-- BigQuery credential smoke test.
-- Gemini credential smoke test.
-- One live end-to-end analysis on a curated match.
-
-### Final MVP Acceptance
-
-The MVP is complete when:
-
-- A user can select a curated T20 match.
-- The app derives the losing team server-side.
-- The dashboard shows match context.
-- The analysis visibly moves through plan, evidence, judgment, pivot, counterfactual, attribution, verdict, and self-check.
-- The agent tests at least five hypotheses.
-- Every hypothesis has status, confidence, and evidence references.
-- Final verdict contains no unsupported numerical claims.
-- Factor attribution sums to 100.
-- Counterfactuals are clearly labeled as estimates.
-- The dashboard is built with Prefab UI and does not require custom frontend build tooling.
-- The demo can complete reliably from start to finish.
-
-## 8. Non-Goals for MVP
-
-- No open-ended match search.
-- No live match analysis.
-- No multiple agents.
-- No user-uploaded scorecards.
-- No betting recommendations.
-- No custom React, D3, or Next.js frontend.
-- No raw chain-of-thought display.
-- No deep player career modeling.
-- No public-scale deployment hardening.
-
-## 9. Implementation Notes
-
-- Keep BigQuery SQL in repository functions, not routes or tools.
-- Keep tools deterministic and side-effect free.
-- Keep dashboard rendering separate from analysis state.
-- Keep mock mode first-class so demos and tests do not depend on quota.
-- Use evidence IDs as the contract between data, reasoning, UI, verdict, and self-check.
-- Prefer simple Prefab components over custom visualization work.
-- Treat missing data as uncertainty, not as a reason to invent substitutes.
+1. **Interface boundary**: Only `data/loader.py` functions touch the filesystem. All consumers import from `data.loader`.
+2. **Type contract**: Functions return Pydantic models (`MatchInfo`, `InningsData`, `MatchSummary`). BigQuery adapter returns the same types.
+3. **Swap procedure**: Replace `load_*` function bodies with BigQuery SQL queries + result parsing. No changes needed in tools, agent, API, or dashboard.
+4. **No file path leakage**: Tool functions call `load_summary(match_id)`, not `open("data/matches/...")`.
