@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from prefab_ui.actions import Fetch, SetState
+from prefab_ui.actions import Fetch, SetInterval, SetState
 from prefab_ui.app import PrefabApp
 from prefab_ui.components import (
     H1,
@@ -120,9 +120,9 @@ def _build_header() -> None:
         with Column(gap=2):
             with Row(gap=3, align="center"):
                 H1("WicketWise")
-                Badge("Phase 3 cricket data tools", variant="secondary")
+                Badge("Phase 4 mock agent", variant="secondary")
             Lead("The AI does not merely answer. It investigates.")
-        Badge("Idle", variant="info")
+        Badge("{{ analysis_status }}", variant="info")
 
 
 def _build_match_controls() -> None:
@@ -139,7 +139,10 @@ def _build_match_controls() -> None:
                         name="selected_match_id",
                         on_change=[
                             SetState("selected_match", ""),
+                            SetState("analysis_id", ""),
+                            SetState("analysis_status", "idle"),
                             SetState("error", ""),
+                            *_clear_slot_actions(),
                         ],
                     ):
                         with ForEach("matches") as match:
@@ -159,15 +162,76 @@ def _build_match_controls() -> None:
                         "/api/match-data/{{ selected_match_id }}",
                         on_success=[
                             SetState("selected_match", RESULT),
+                            SetState("analysis_id", ""),
+                            SetState("analysis_status", "idle"),
                             SetState("error", ""),
+                            *_clear_slot_actions(),
                         ],
                         on_error=[
                             SetState("selected_match", ""),
+                            SetState("analysis_id", ""),
+                            SetState("analysis_status", "failed"),
                             SetState("error", "Unable to load selected match."),
+                            *_clear_slot_actions(),
                         ],
                     ),
                 )
-                Button("Analyze", icon="play", disabled=True)
+                Button(
+                    "Analyze",
+                    icon="play",
+                    disabled=Rx("!selected_match || analysis_status == 'running'"),
+                    on_click=Fetch.post(
+                        "/api/analyze",
+                        body={"match_id": "{{ selected_match_id }}"},
+                        on_success=[
+                            SetState("analysis_id", Rx("$result.analysis_id")),
+                            SetState("analysis_status", Rx("$result.status")),
+                            SetState("error", ""),
+                            *_clear_slot_actions(),
+                            _poll_status_action(),
+                        ],
+                        on_error=[
+                            SetState("analysis_id", ""),
+                            SetState("analysis_status", "failed"),
+                            SetState("error", "Unable to start analysis."),
+                            *_clear_slot_actions(),
+                        ],
+                    ),
+                )
+
+
+def _clear_slot_actions() -> list[SetState]:
+    return [SetState(slot_key, "") for slot_key in DASHBOARD_SLOT_KEYS]
+
+
+def _status_update_actions() -> list[SetState]:
+    return [
+        SetState("analysis_status", Rx("$result.status")),
+        SetState("error", Rx("$result.error")),
+        SetState("trace_slot", Rx("$result.trace_slot")),
+        SetState("evidence_slot", Rx("$result.evidence_slot")),
+        SetState("hypotheses_slot", Rx("$result.hypotheses_slot")),
+        SetState("pivots_slot", Rx("$result.pivots_slot")),
+        SetState("counterfactuals_slot", Rx("$result.counterfactuals_slot")),
+        SetState("attribution_slot", Rx("$result.attribution_slot")),
+        SetState("verdict_slot", Rx("$result.verdict_slot")),
+        SetState("self_check_slot", Rx("$result.self_check_slot")),
+    ]
+
+
+def _poll_status_action() -> SetInterval:
+    return SetInterval(
+        2000,
+        while_="analysis_status == 'running'",
+        onTick=Fetch.get(
+            "/api/status/{{ analysis_id }}",
+            on_success=_status_update_actions(),
+            on_error=[
+                SetState("analysis_status", "failed"),
+                SetState("error", "Unable to poll analysis status."),
+            ],
+        ),
+    )
 
 
 def _build_match_summary_slot() -> None:

@@ -4,6 +4,7 @@ from datetime import date
 
 from fastapi.testclient import TestClient
 
+from wicketwise.analysis.state import analysis_store
 from wicketwise.data.repository import get_match_repository
 from wicketwise.data.schemas import (
     BowlingMatchupRow,
@@ -215,3 +216,65 @@ def test_api_match_data_unknown_match_returns_404():
 
     assert response.status_code == 404
     assert response.json() == {"detail": "Match not found."}
+
+
+def test_api_analyze_starts_mock_analysis():
+    analysis_store.clear()
+    app.dependency_overrides[get_match_repository] = lambda: FakeRepository()
+    client = TestClient(app)
+
+    try:
+        response = client.post("/api/analyze", json={"match_id": "t20-001"})
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["analysis_id"]
+    assert payload["status"] == "running"
+
+
+def test_api_analyze_unknown_match_returns_404():
+    analysis_store.clear()
+    app.dependency_overrides[get_match_repository] = lambda: FakeRepository()
+    client = TestClient(app)
+
+    try:
+        response = client.post("/api/analyze", json={"match_id": "missing"})
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Match not found."}
+
+
+def test_api_status_unknown_analysis_returns_404():
+    analysis_store.clear()
+    client = TestClient(app)
+
+    response = client.get("/api/status/missing")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Analysis not found."}
+
+
+def test_api_status_returns_completed_slot_payloads():
+    analysis_store.clear()
+    app.dependency_overrides[get_match_repository] = lambda: FakeRepository()
+    client = TestClient(app)
+
+    try:
+        start_response = client.post("/api/analyze", json={"match_id": "t20-001"})
+        analysis_id = start_response.json()["analysis_id"]
+        status_response = client.get(f"/api/status/{analysis_id}")
+    finally:
+        app.dependency_overrides.clear()
+        analysis_store.clear()
+
+    assert status_response.status_code == 200
+    payload = status_response.json()
+    assert payload["status"] == "complete"
+    assert payload["trace_slot"]["type"] == "Column"
+    assert payload["evidence_slot"]["type"] == "Column"
+    assert payload["hypotheses_slot"]["type"] == "Column"
+    assert payload["verdict_slot"]["type"] == "Column"

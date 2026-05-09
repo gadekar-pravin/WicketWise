@@ -48,7 +48,7 @@ def test_build_dashboard_contains_phase_2_shell_markers():
     assert "WicketWise" in tree_str
     assert "Match Selector" in tree_str
     assert "Reasoning Trace" in tree_str
-    assert "Phase 3 cricket data tools" in tree_str
+    assert "Phase 4 mock agent" in tree_str
     assert "The AI does not merely answer. It investigates." in tree_str
 
 
@@ -99,6 +99,41 @@ def test_build_dashboard_load_button_fetches_selected_match_data():
 
     assert load_button["disabled"] == "{{ !selected_match_id }}"
     assert load_button["onClick"]["url"] == "/api/match-data/{{ selected_match_id }}"
+
+
+def test_build_dashboard_analyze_button_posts_selected_match():
+    tree = build_dashboard().to_json()
+    buttons = find_components(tree, "Button")
+    analyze_button = next(button for button in buttons if button["label"] == "Analyze")
+
+    assert analyze_button["disabled"] == "{{ !selected_match || analysis_status == 'running' }}"
+    assert analyze_button["onClick"]["method"] == "POST"
+    assert analyze_button["onClick"]["url"] == "/api/analyze"
+    assert analyze_button["onClick"]["body"] == {"match_id": "{{ selected_match_id }}"}
+
+
+def test_build_dashboard_polling_updates_phase_4_slots():
+    tree = build_dashboard().to_json()
+    intervals = find_actions(tree, "setInterval")
+    poller = intervals[0]
+    poll_fetch = poller["onTick"]
+    set_states = find_actions(poll_fetch, "setState")
+    updated_keys = {action["key"] for action in set_states}
+
+    assert poller["duration"] == 2000
+    assert poller["while"] == "analysis_status == 'running'"
+    assert poll_fetch["url"] == "/api/status/{{ analysis_id }}"
+    assert {
+        "analysis_status",
+        "trace_slot",
+        "evidence_slot",
+        "hypotheses_slot",
+        "pivots_slot",
+        "counterfactuals_slot",
+        "attribution_slot",
+        "verdict_slot",
+        "self_check_slot",
+    }.issubset(updated_keys)
 
 
 def test_build_dashboard_contains_phase_3_tool_preview_regions():

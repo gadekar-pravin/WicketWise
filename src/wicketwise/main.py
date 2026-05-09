@@ -2,9 +2,13 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
 
+from wicketwise.agent.loop import run_mock_analysis
+from wicketwise.agent.schemas import AnalysisStatusResponse, AnalyzeRequest, AnalyzeResponse
+from wicketwise.analysis.renderer import render_status_slots
+from wicketwise.analysis.state import analysis_store
 from wicketwise.dashboard.app import build_dashboard
 from wicketwise.data.repository import BigQueryMatchRepository, get_match_repository
 from wicketwise.data.schemas import MatchDataResponse, MatchLibraryRow
@@ -35,4 +39,32 @@ def get_match_data(match_id: str, repository: MatchRepositoryDep) -> MatchDataRe
         summary=summary,
         progression=repository.get_match_progression(match_id),
         evidence_preview=build_evidence_preview(match_id, repository),
+    )
+
+
+@app.post("/api/analyze", response_model=AnalyzeResponse)
+def start_analysis(
+    request: AnalyzeRequest,
+    background_tasks: BackgroundTasks,
+    repository: MatchRepositoryDep,
+) -> AnalyzeResponse:
+    summary = repository.get_match_summary(request.match_id)
+    if summary is None:
+        raise HTTPException(status_code=404, detail="Match not found.")
+
+    state = analysis_store.create(match_id=request.match_id, losing_team=summary.loser)
+    background_tasks.add_task(run_mock_analysis, state.analysis_id, repository, analysis_store)
+    return AnalyzeResponse(analysis_id=state.analysis_id, status="running")
+
+
+@app.get("/api/status/{analysis_id}", response_model=AnalysisStatusResponse)
+def get_analysis_status(analysis_id: str) -> AnalysisStatusResponse:
+    state = analysis_store.get(analysis_id)
+    if state is None:
+        raise HTTPException(status_code=404, detail="Analysis not found.")
+
+    return AnalysisStatusResponse(
+        status=state.status,
+        error=state.error,
+        **render_status_slots(state),
     )
