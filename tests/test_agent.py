@@ -7,7 +7,12 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from wicketwise.agent.gemini import run_gemini_analysis_sync
+from wicketwise.agent.gemini import (
+    _MAX_TOOL_ROUNDS,
+    _TOOL_PHASES,
+    MAX_GEMINI_TURNS,
+    run_gemini_analysis_sync,
+)
 from wicketwise.agent.loop import run_mock_analysis
 from wicketwise.agent.schemas import AnalysisState, FactorAttributionOutput, PlanOutput
 from wicketwise.analysis.state import AnalysisStore
@@ -591,3 +596,101 @@ def _self_check_output() -> dict:
         "all_passed": True,
         "issues_found": [],
     }
+
+
+def test_tool_phases_constant_only_includes_evidence():
+    assert _TOOL_PHASES == frozenset({"evidence"})
+
+
+def test_max_gemini_turns_lowered_to_40():
+    assert MAX_GEMINI_TURNS == 40
+
+
+def test_gemini_tools_only_passed_during_evidence_phase():
+    """Non-evidence phases must not receive tool declarations."""
+    client = FakeGeminiClient(
+        [
+            _text_response(_plan_output()),
+            FakeGeminiResponse(function_calls=_successful_tool_calls()),
+            _text_response(_evidence_output()),
+            _text_response(_judge_output()),
+            _text_response(_pivot_output()),
+            _text_response(_counterfactual_output()),
+            _text_response(_attribution_output()),
+            _text_response(_verdict_output()),
+            _text_response(_self_check_output()),
+        ]
+    )
+
+    completed = run_gemini_analysis_sync(
+        _analysis_state(),
+        FakeAgentRepository(),
+        settings=_gemini_settings(),
+        client=client,
+    )
+
+    assert completed.status == "complete"
+
+    calls = client.models.calls
+    assert len(calls) == 9
+
+    # Call order: plan(0), evidence(1,2), judge(3), pivot(4),
+    # counterfactual(5), attribution(6), verdict(7), self_check(8).
+    evidence_indices = {1, 2}
+    for i, call in enumerate(calls):
+        config = call["config"]
+        if i in evidence_indices:
+            assert config.tools, f"Call {i} (evidence) should include tools"
+        else:
+            assert config.tools is None, (
+                f"Call {i} (non-evidence) should omit tools entirely, got {config.tools!r}"
+            )
+
+
+def test_tool_round_cap_disables_tools_after_max_rounds():
+    """After _MAX_TOOL_ROUNDS tool-call rounds, the next generate call must omit tools."""
+    # Build _MAX_TOOL_ROUNDS tool-call responses, then a text response for evidence.
+    responses: list[FakeGeminiResponse] = [_text_response(_plan_output())]
+    for _ in range(_MAX_TOOL_ROUNDS):
+        responses.append(
+            FakeGeminiResponse(
+                function_calls=[
+                    SimpleNamespace(
+                        name="get_phase_performance",
+                        args={"match_id": "t20-001", "innings_number": 2},
+                    )
+                ]
+            )
+        )
+    # After the cap, the next call should have tools disabled; model returns text.
+    responses.append(_text_response(_evidence_output()))
+    # Remaining phases.
+    responses.extend(
+        [
+            _text_response(_judge_output()),
+            _text_response(_pivot_output()),
+            _text_response(_counterfactual_output()),
+            _text_response(_attribution_output()),
+            _text_response(_verdict_output()),
+            _text_response(_self_check_output()),
+        ]
+    )
+
+    client = FakeGeminiClient(responses)
+
+    completed = run_gemini_analysis_sync(
+        _analysis_state(),
+        FakeAgentRepository(),
+        settings=_gemini_settings(),
+        client=client,
+        max_turns=50,
+    )
+
+    assert completed.status == "complete"
+
+    # Verify the call right after the cap (index 1 + _MAX_TOOL_ROUNDS) has tools disabled.
+    calls = client.models.calls
+    cap_call_index = 1 + _MAX_TOOL_ROUNDS  # plan(0), then _MAX_TOOL_ROUNDS tool rounds, then this
+    assert calls[cap_call_index]["config"].tools is None, (
+        f"Call at index {cap_call_index} (after tool cap) should omit tools"
+    )

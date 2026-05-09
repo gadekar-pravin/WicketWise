@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from copy import deepcopy
 from typing import Any, Literal, Protocol, TypeVar
@@ -35,7 +36,12 @@ from wicketwise.tools import cricket
 from wicketwise.tools.cricket import CricketDataRepository
 from wicketwise.tools.declarations import TOOL_DECLARATIONS
 
-MAX_GEMINI_TURNS = 24
+_log = logging.getLogger(__name__)
+
+MAX_GEMINI_TURNS = 40
+
+_TOOL_PHASES: frozenset[AnalysisPhase] = frozenset({"evidence"})
+_MAX_TOOL_ROUNDS = 10
 MAX_JSON_REPAIRS = 2
 
 SchemaT = TypeVar("SchemaT", bound=BaseModel)
@@ -159,8 +165,16 @@ def _run_gemini_analysis_in_place(
     )
 
     for phase in PHASE_ORDER:
+        turns_before = context.turn_count
         output = context.request_phase_output(state, phase)  # type: ignore[arg-type]
         _apply_phase_output(state, phase, output, context.tool_results)  # type: ignore[arg-type]
+        _log.info(
+            "Phase %s completed in %d turn(s) (total: %d/%d)",
+            phase,
+            context.turn_count - turns_before,
+            context.turn_count,
+            context.max_turns,
+        )
 
 
 class _GeminiRunContext:
@@ -184,11 +198,16 @@ class _GeminiRunContext:
         schema_type = _schema_for_phase(phase)
         self.contents.append(_user_content(build_phase_prompt(phase, state)))
 
+        tool_rounds = 0
         while True:
-            response = self._generate(self.contents, schema_type=schema_type, include_tools=True)
+            needs_tools = phase in _TOOL_PHASES and tool_rounds < _MAX_TOOL_ROUNDS
+            response = self._generate(
+                self.contents, schema_type=schema_type, include_tools=needs_tools
+            )
             function_calls = _extract_function_calls(response)
-            if function_calls:
-                self.contents.append(_model_function_call_content(function_calls))
+            if function_calls and needs_tools:
+                tool_rounds += 1
+                self.contents.append(_extract_model_content(response))
                 self.contents.append(
                     _tool_response_content(
                         [self._execute_tool(state, phase, call) for call in function_calls]
@@ -319,18 +338,20 @@ def _create_gemini_client(settings: Settings) -> GeminiClientProtocol:
 def _generate_config(*, schema_type: type[BaseModel], include_tools: bool) -> Any:
     from google.genai import types
 
-    tools = []
+    tool_kwargs: dict[str, Any] = {}
     if include_tools:
         declarations = [
             types.FunctionDeclaration(**_declaration_for_gemini(declaration))
             for declaration in TOOL_DECLARATIONS
         ]
-        tools = [types.Tool(function_declarations=declarations)]
+        tool_kwargs = {
+            "tools": [types.Tool(function_declarations=declarations)],
+            "automatic_function_calling": types.AutomaticFunctionCallingConfig(disable=True),
+        }
     return types.GenerateContentConfig(
         system_instruction=build_system_instruction(),
         temperature=0,
-        tools=tools,
-        automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+        **tool_kwargs,
         response_mime_type="application/json",
         response_schema=schema_type.model_json_schema(),
     )
@@ -359,18 +380,6 @@ def _model_text_content(text: str) -> Any:
     return types.Content(role="model", parts=[types.Part.from_text(text=text)])
 
 
-def _model_function_call_content(function_calls: list[Any]) -> Any:
-    from google.genai import types
-
-    return types.Content(
-        role="model",
-        parts=[
-            types.Part.from_function_call(name=call.name, args=dict(call.args or {}))
-            for call in function_calls
-        ],
-    )
-
-
 def _tool_response_content(results: list[tuple[str, dict[str, Any]]]) -> Any:
     from google.genai import types
 
@@ -381,6 +390,18 @@ def _tool_response_content(results: list[tuple[str, dict[str, Any]]]) -> Any:
             for name, result in results
         ],
     )
+
+
+def _extract_model_content(response: Any) -> Any:
+    """Return the model's original Content, preserving thought_signature fields."""
+    for candidate in getattr(response, "candidates", []) or []:
+        content = getattr(candidate, "content", None)
+        if content is not None:
+            return content
+    # Fallback: reconstruct (should not happen for function-call responses).
+    from google.genai import types
+
+    return types.Content(role="model", parts=[])
 
 
 def _extract_function_calls(response: Any) -> list[Any]:

@@ -103,7 +103,12 @@ def main() -> None:
                     losing_team="South Africa",
                 )
                 completed = run_gemini_analysis_sync(state, repo)
-                check("analysis status", completed.status == "complete", f"got {completed.status}")
+                check(
+                    "analysis status",
+                    completed.status == "complete",
+                    f"got {completed.status}"
+                    + (f": {completed.error}" if completed.error else ""),
+                )
                 if completed.final_verdict:
                     has_evidence = len(completed.final_verdict.evidence_ids) > 0
                     check(

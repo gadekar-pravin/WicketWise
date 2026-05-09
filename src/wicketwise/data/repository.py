@@ -109,14 +109,14 @@ class BigQueryMatchRepository:
             SELECT
                 match_id,
                 innings_number,
-                over,
+                `over`,
                 runs,
                 cumulative,
                 wickets,
                 run_rate
             FROM {self._progression_table}
             WHERE match_id = @match_id
-            ORDER BY innings_number, over
+            ORDER BY innings_number, `over`
             """,
             {"match_id": match_id},
         )
