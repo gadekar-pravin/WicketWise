@@ -1,0 +1,22 @@
+[
+  {"match_id": "t20wc2024_final", "innings_number": 1, "total_extras": 6, "wides": 3, "no_balls": 1, "byes": 1, "leg_byes": 1, "penalty": 0},
+  {"match_id": "t20wc2024_final", "innings_number": 2, "total_extras": 4, "wides": 2, "no_balls": 0, "byes": 1, "leg_byes": 1, "penalty": 0},
+  {"match_id": "t20wc2024_ind_aus", "innings_number": 1, "total_extras": 7, "wides": 3, "no_balls": 1, "byes": 1, "leg_byes": 2, "penalty": 0},
+  {"match_id": "t20wc2024_ind_aus", "innings_number": 2, "total_extras": 5, "wides": 2, "no_balls": 1, "byes": 1, "leg_byes": 1, "penalty": 0},
+  {"match_id": "t20wc2024_sf2", "innings_number": 1, "total_extras": 5, "wides": 2, "no_balls": 1, "byes": 1, "leg_byes": 1, "penalty": 0},
+  {"match_id": "t20wc2024_sf2", "innings_number": 2, "total_extras": 3, "wides": 1, "no_balls": 1, "byes": 0, "leg_byes": 1, "penalty": 0},
+  {"match_id": "t20wc2024_ind_pak", "innings_number": 1, "total_extras": 12, "wides": 5, "no_balls": 4, "byes": 1, "leg_byes": 2, "penalty": 0},
+  {"match_id": "t20wc2024_ind_pak", "innings_number": 2, "total_extras": 3, "wides": 1, "no_balls": 0, "byes": 1, "leg_byes": 1, "penalty": 0},
+  {"match_id": "t20wc2024_afg_aus", "innings_number": 1, "total_extras": 5, "wides": 2, "no_balls": 1, "byes": 1, "leg_byes": 1, "penalty": 0},
+  {"match_id": "t20wc2024_afg_aus", "innings_number": 2, "total_extras": 4, "wides": 2, "no_balls": 0, "byes": 1, "leg_byes": 1, "penalty": 0},
+  {"match_id": "t20wc2024_wi_eng", "innings_number": 1, "total_extras": 5, "wides": 2, "no_balls": 1, "byes": 1, "leg_byes": 1, "penalty": 0},
+  {"match_id": "t20wc2024_wi_eng", "innings_number": 2, "total_extras": 4, "wides": 2, "no_balls": 0, "byes": 1, "leg_byes": 1, "penalty": 0},
+  {"match_id": "t20wc2024_usa_pak", "innings_number": 1, "total_extras": 10, "wides": 4, "no_balls": 3, "byes": 1, "leg_byes": 2, "penalty": 0},
+  {"match_id": "t20wc2024_usa_pak", "innings_number": 2, "total_extras": 4, "wides": 2, "no_balls": 0, "byes": 1, "leg_byes": 1, "penalty": 0},
+  {"match_id": "ipl2023_final", "innings_number": 1, "total_extras": 6, "wides": 3, "no_balls": 1, "byes": 1, "leg_byes": 1, "penalty": 0},
+  {"match_id": "ipl2023_final", "innings_number": 2, "total_extras": 7, "wides": 3, "no_balls": 2, "byes": 1, "leg_byes": 1, "penalty": 0},
+  {"match_id": "ipl2024_srh_rcb", "innings_number": 1, "total_extras": 8, "wides": 3, "no_balls": 2, "byes": 1, "leg_byes": 2, "penalty": 0},
+  {"match_id": "ipl2024_srh_rcb", "innings_number": 2, "total_extras": 5, "wides": 2, "no_balls": 1, "byes": 1, "leg_byes": 1, "penalty": 0},
+  {"match_id": "ipl2024_rcb_pbks", "innings_number": 1, "total_extras": 9, "wides": 4, "no_balls": 2, "byes": 1, "leg_byes": 2, "penalty": 0},
+  {"match_id": "ipl2024_rcb_pbks", "innings_number": 2, "total_extras": 4, "wides": 2, "no_balls": 0, "byes": 1, "leg_byes": 1, "penalty": 0}
+]

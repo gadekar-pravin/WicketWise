@@ -1,0 +1,232 @@
+[
+  {
+    "match_id": "t20wc2024_final", "pivot_id": "PV-M01-01", "over_or_ball": "16.1", "innings_number": 2,
+    "actual_event": "Klaasen hits 22 runs off the 16th over, bringing SA back into the chase",
+    "state_before": "SA 97/5, needing 80 off 30 balls",
+    "state_after": "SA 119/5, needing 58 off 24 balls",
+    "match_control_swing": 25.0, "pivot_severity": 0.7,
+    "score_pressure_change": "Required rate dropped from 16.0 to 14.5",
+    "why_it_mattered": "Klaasen's onslaught shifted momentum entirely to SA, putting immense pressure on India's death bowling",
+    "evidence_indicators": ["22 runs in single over", "3 sixes by Klaasen", "momentum shift"]
+  },
+  {
+    "match_id": "t20wc2024_final", "pivot_id": "PV-M01-02", "over_or_ball": "18.1", "innings_number": 2,
+    "actual_event": "Bumrah concedes only 4 runs and dismisses Klaasen in a match-defining 18th over",
+    "state_before": "SA 133/5, needing 44 off 18 balls",
+    "state_after": "SA 137/6, needing 40 off 12 balls",
+    "match_control_swing": -35.0, "pivot_severity": 0.95,
+    "score_pressure_change": "Required rate jumped from 14.7 to 20.0",
+    "why_it_mattered": "Bumrah removed the set Klaasen and choked the run flow, turning the match decisively back to India",
+    "evidence_indicators": ["Klaasen wicket", "4 runs conceded", "economy 2.0 in the over", "match-winning spell"]
+  },
+  {
+    "match_id": "t20wc2024_final", "pivot_id": "PV-M01-03", "over_or_ball": "20.1", "innings_number": 2,
+    "actual_event": "Hardik Pandya takes a wicket and defends 16 runs off the final over",
+    "state_before": "SA 157/7, needing 20 off 6 balls",
+    "state_after": "SA 169/8, India win by 7 runs",
+    "match_control_swing": -20.0, "pivot_severity": 0.85,
+    "score_pressure_change": "Required 20 off 6 balls, only managed 12",
+    "why_it_mattered": "Pandya held his nerve to seal India's second T20 World Cup title despite immense pressure",
+    "evidence_indicators": ["last-over wicket", "defended 20 runs", "World Cup clinching over"]
+  },
+  {
+    "match_id": "t20wc2024_ind_aus", "pivot_id": "PV-M02-01", "over_or_ball": "1.1", "innings_number": 2,
+    "actual_event": "David Warner dismissed for a duck in the first over of Australia's chase",
+    "state_before": "AUS 0/0, chasing 206",
+    "state_after": "AUS 4/1, required rate immediately above 10",
+    "match_control_swing": -15.0, "pivot_severity": 0.6,
+    "score_pressure_change": "Early wicket increased required rate pressure from 10.3 to 10.6",
+    "why_it_mattered": "Losing a key opener early exposed Australia's middle order to India's pace attack while the required rate was already demanding",
+    "evidence_indicators": ["first-over wicket", "opener dismissed for duck", "chase of 206"]
+  },
+  {
+    "match_id": "t20wc2024_ind_aus", "pivot_id": "PV-M02-02", "over_or_ball": "1.3", "innings_number": 1,
+    "actual_event": "Rohit Sharma hits 3 sixes in first 2 overs, setting the tone for India's massive total",
+    "state_before": "IND 0/0, first innings start",
+    "state_after": "IND 24/0 after 2 overs",
+    "match_control_swing": 15.0, "pivot_severity": 0.55,
+    "score_pressure_change": "Run rate of 12.0 in first 2 overs signaled intent for 200+ total",
+    "why_it_mattered": "Rohit's explosive start put Australia's bowlers on the back foot and set up a par-breaking total",
+    "evidence_indicators": ["24 runs in 2 overs", "3 sixes", "12.0 run rate"]
+  },
+  {
+    "match_id": "t20wc2024_sf2", "pivot_id": "PV-M03-01", "over_or_ball": "8.4", "innings_number": 2,
+    "actual_event": "Axar Patel dismisses Jos Buttler, England's captain and key batter",
+    "state_before": "ENG 40/3, needing 132 off 72 balls",
+    "state_after": "ENG 40/4, needing 132 off 71 balls",
+    "match_control_swing": -20.0, "pivot_severity": 0.75,
+    "score_pressure_change": "Required rate climbed to 11.2 with only lower order remaining",
+    "why_it_mattered": "Buttler's wicket effectively ended any realistic chance of England chasing down 172, as no other batter could anchor the chase",
+    "evidence_indicators": ["captain wicket", "spin dominance", "RRR over 11"]
+  },
+  {
+    "match_id": "t20wc2024_sf2", "pivot_id": "PV-M03-02", "over_or_ball": "10.2", "innings_number": 2,
+    "actual_event": "Kuldeep Yadav takes his second wicket, England 50/5 and middle order exposed",
+    "state_before": "ENG 43/4, needing 129 off 66 balls",
+    "state_after": "ENG 50/5, needing 122 off 60 balls",
+    "match_control_swing": -15.0, "pivot_severity": 0.7,
+    "score_pressure_change": "Required rate over 12.0 with half the batting gone",
+    "why_it_mattered": "The spin twins of Axar and Kuldeep strangled England's middle overs, ensuring the match was effectively over at halfway",
+    "evidence_indicators": ["middle-over squeeze", "5 wickets down", "spin dominance"]
+  },
+  {
+    "match_id": "t20wc2024_ind_pak", "pivot_id": "PV-M04-01", "over_or_ball": "6.3", "innings_number": 2,
+    "actual_event": "Bumrah dismisses Babar Azam, Pakistan's chase anchor, for a slow 13",
+    "state_before": "PAK 29/1, needing 91 off 84 balls",
+    "state_after": "PAK 29/2, Pakistan lose their key batter",
+    "match_control_swing": -18.0, "pivot_severity": 0.75,
+    "score_pressure_change": "Loss of Babar shifted pressure to an inexperienced middle order on a tricky pitch",
+    "why_it_mattered": "Babar was the only Pakistani batter showing patience on the difficult New York surface; his dismissal exposed the middle order",
+    "evidence_indicators": ["key batter wicket", "Bumrah spell", "difficult pitch"]
+  },
+  {
+    "match_id": "t20wc2024_ind_pak", "pivot_id": "PV-M04-02", "over_or_ball": "3.5", "innings_number": 1,
+    "actual_event": "Naseem Shah bowls 4 no-balls in his spell, gifting India 12 extra runs",
+    "state_before": "IND 13/1, struggling on a seaming pitch",
+    "state_after": "Extras tally reaches 12, crucial on a low-scoring surface",
+    "match_control_swing": 12.0, "pivot_severity": 0.65,
+    "score_pressure_change": "12 extras worth over 10% of India's final total of 119",
+    "why_it_mattered": "On a pitch where runs were precious, Pakistan's bowling extras proved costlier than any single batting contribution",
+    "evidence_indicators": ["4 no-balls", "12 total extras", "low-scoring match", "extras_cost"]
+  },
+  {
+    "match_id": "t20wc2024_afg_aus", "pivot_id": "PV-M05-01", "over_or_ball": "10.4", "innings_number": 2,
+    "actual_event": "Rashid Khan dismisses Glenn Maxwell, Australia's key middle-order hitter",
+    "state_before": "AUS 51/3, needing 98 off 60 balls",
+    "state_after": "AUS 51/4, Maxwell gone for 12",
+    "match_control_swing": -22.0, "pivot_severity": 0.8,
+    "score_pressure_change": "Required rate climbed above 10 with Australia's best power-hitter dismissed",
+    "why_it_mattered": "Maxwell was Australia's main threat against spin and his dismissal left the middle order unable to accelerate against Rashid's spell",
+    "evidence_indicators": ["key wicket", "Rashid Khan spell", "middle-over squeeze", "RRR above 10"]
+  },
+  {
+    "match_id": "t20wc2024_afg_aus", "pivot_id": "PV-M05-02", "over_or_ball": "12.3", "innings_number": 2,
+    "actual_event": "Gulbadin Naib takes crucial 5th wicket, Australia 63/5 and chase derailed",
+    "state_before": "AUS 58/4, needing 91 off 54 balls",
+    "state_after": "AUS 63/5, top five all dismissed",
+    "match_control_swing": -18.0, "pivot_severity": 0.7,
+    "score_pressure_change": "Required rate rose to 11.4 with only tailenders remaining",
+    "why_it_mattered": "Gulbadin's breakthrough ended Australia's last recognized batting partnership, confirming Afghanistan's upset was imminent",
+    "evidence_indicators": ["5th wicket", "Gulbadin Naib", "bowling_matchup_dominance"]
+  },
+  {
+    "match_id": "t20wc2024_wi_eng", "pivot_id": "PV-M06-01", "over_or_ball": "1.3", "innings_number": 1,
+    "actual_event": "West Indies lose their first wicket in the opening over, Brandon King bowled",
+    "state_before": "WI 0/0, batting first after losing toss",
+    "state_after": "WI 4/1, early breakthrough for England",
+    "match_control_swing": -12.0, "pivot_severity": 0.5,
+    "score_pressure_change": "Early wicket put WI on the back foot in the powerplay",
+    "why_it_mattered": "The first-over wicket set the tone for WI's troubled powerplay, losing 3 wickets inside 6 overs",
+    "evidence_indicators": ["first-over wicket", "powerplay pressure", "top_order_failure"]
+  },
+  {
+    "match_id": "t20wc2024_wi_eng", "pivot_id": "PV-M06-02", "over_or_ball": "3.2", "innings_number": 2,
+    "actual_event": "Phil Salt smashes 24 runs off first 3 overs, taking the pressure off England's chase",
+    "state_before": "ENG 14/0 after 2 overs, chasing 156",
+    "state_after": "ENG 24/0 after 3 overs, well ahead of required rate",
+    "match_control_swing": 15.0, "pivot_severity": 0.55,
+    "score_pressure_change": "Required rate dropped from 8.2 to 7.8 with strong platform built",
+    "why_it_mattered": "Salt's aggressive start ensured England never felt behind in the chase, removing any pressure from the toss disadvantage theories",
+    "evidence_indicators": ["aggressive powerplay", "24 off 18 balls", "toss_factor negated"]
+  },
+  {
+    "match_id": "t20wc2024_usa_pak", "pivot_id": "PV-M07-01", "over_or_ball": "5.6", "innings_number": 2,
+    "actual_event": "Naseem Shah no-balls and wides cost Pakistan 10 extras in their bowling innings",
+    "state_before": "PAK bowling to USA, USA 40/1 at end of powerplay",
+    "state_after": "USA reach 46/1 with 10 extras gifted",
+    "match_control_swing": 10.0, "pivot_severity": 0.6,
+    "score_pressure_change": "10 extras boosted USA's total by 6.3%, difference in a tied game",
+    "why_it_mattered": "In a match decided by Super Over, every run counted — Pakistan's extras directly contributed to the tie",
+    "evidence_indicators": ["10 extras", "no-balls", "wides", "tied match", "extras_cost"]
+  },
+  {
+    "match_id": "t20wc2024_usa_pak", "pivot_id": "PV-M07-02", "over_or_ball": "20.6", "innings_number": 2,
+    "actual_event": "Saurabh Netravalkar restricts Pakistan to 13/1 in the Super Over",
+    "state_before": "Match tied at 159, Super Over begins",
+    "state_after": "PAK 13/1 in Super Over, USA need 14 to win",
+    "match_control_swing": -30.0, "pivot_severity": 0.95,
+    "score_pressure_change": "Netravalkar's variations left Pakistan unable to clear the boundary consistently",
+    "why_it_mattered": "A left-arm medium pacer from the USA held his nerve against Pakistan's big hitters in the highest-pressure moment of the tournament",
+    "evidence_indicators": ["Super Over", "13 runs conceded", "left-arm medium pace", "tournament upset"]
+  },
+  {
+    "match_id": "t20wc2024_usa_pak", "pivot_id": "PV-M07-03", "over_or_ball": "14.2", "innings_number": 2,
+    "actual_event": "Pakistan lose 5th wicket with required rate climbing, chase begins to stall",
+    "state_before": "PAK 85/4, needing 75 off 42 balls",
+    "state_after": "PAK 94/5, needing 66 off 36 balls",
+    "match_control_swing": -12.0, "pivot_severity": 0.6,
+    "score_pressure_change": "Required rate exceeded 11.0 with only lower order to come",
+    "why_it_mattered": "Each Pakistan wicket reduced their ability to accelerate in the death overs, eventually leading to the tie rather than a clean win",
+    "evidence_indicators": ["5th wicket", "rising required rate", "death overs pressure"]
+  },
+  {
+    "match_id": "ipl2023_final", "pivot_id": "PV-M08-01", "over_or_ball": "17.3", "innings_number": 1,
+    "actual_event": "GT smash 16 runs off the 17th over, pushing total toward 210+",
+    "state_before": "GT 157/3 after 16 overs",
+    "state_after": "GT 173/3 after 17 overs",
+    "match_control_swing": 12.0, "pivot_severity": 0.55,
+    "score_pressure_change": "GT's run rate surged to 10.18, signaling a total beyond 210",
+    "why_it_mattered": "The death-over surge pushed GT's total to 214, setting a demanding chase that tested CSK's finishing pedigree",
+    "evidence_indicators": ["16 runs in over", "death-over surge", "score above 210"]
+  },
+  {
+    "match_id": "ipl2023_final", "pivot_id": "PV-M08-02", "over_or_ball": "18.4", "innings_number": 2,
+    "actual_event": "CSK smash 18 runs off the 18th over despite losing their 5th wicket",
+    "state_before": "CSK 163/4, needing 52 off 18 balls",
+    "state_after": "CSK 181/5, needing 34 off 12 balls",
+    "match_control_swing": 20.0, "pivot_severity": 0.8,
+    "score_pressure_change": "Required rate dropped from 17.3 to 17.0 despite wicket, finishers in control",
+    "why_it_mattered": "CSK's death-over batting showed their championship pedigree, scoring at 16+ RPO in the last 5 overs to overhaul 214",
+    "evidence_indicators": ["18 runs in over", "finisher_heroics", "death-over chase", "IPL final pressure"]
+  },
+  {
+    "match_id": "ipl2023_final", "pivot_id": "PV-M08-03", "over_or_ball": "20.4", "innings_number": 2,
+    "actual_event": "CSK hit the winning runs in the final over, clinching their 5th IPL title",
+    "state_before": "CSK 198/5, needing 17 off 6 balls",
+    "state_after": "CSK 215/5, winning by 5 wickets",
+    "match_control_swing": 25.0, "pivot_severity": 0.9,
+    "score_pressure_change": "Chase completed successfully against a 214 target",
+    "why_it_mattered": "The final over victory demonstrated CSK's legendary composure in finals and rewarded their trust in experienced finishers",
+    "evidence_indicators": ["final-over win", "5th IPL title", "chase of 214", "close_chase"]
+  },
+  {
+    "match_id": "ipl2024_srh_rcb", "pivot_id": "PV-M09-01", "over_or_ball": "3.1", "innings_number": 1,
+    "actual_event": "Travis Head blasts 42 off first 3 overs, including 16 runs off the 3rd over alone",
+    "state_before": "SRH 26/0 after 2 overs",
+    "state_after": "SRH 42/0 after 3 overs, run rate 14.0",
+    "match_control_swing": 20.0, "pivot_severity": 0.7,
+    "score_pressure_change": "Run rate of 14.0 after 3 overs signaled a 250+ total was possible",
+    "why_it_mattered": "Head's brutal assault on RCB's new-ball bowlers set the tone for the highest IPL score of the season",
+    "evidence_indicators": ["42 off 3 overs", "16 runs in single over", "run rate 14.0", "finisher_heroics"]
+  },
+  {
+    "match_id": "ipl2024_srh_rcb", "pivot_id": "PV-M09-02", "over_or_ball": "2.3", "innings_number": 2,
+    "actual_event": "RCB lose 2 wickets in the powerplay, falling to 10/2 chasing 264",
+    "state_before": "RCB 4/1, chasing 264",
+    "state_after": "RCB 10/2, both openers back in the pavilion",
+    "match_control_swing": -25.0, "pivot_severity": 0.8,
+    "score_pressure_change": "Required rate already 13.5 with top order decimated",
+    "why_it_mattered": "Losing both openers cheaply made the already impossible chase of 264 completely academic, turning the match into a damage-limitation exercise",
+    "evidence_indicators": ["2 wickets in powerplay", "both openers out", "chase of 264", "powerplay_collapse"]
+  },
+  {
+    "match_id": "ipl2024_rcb_pbks", "pivot_id": "PV-M10-01", "over_or_ball": "4.2", "innings_number": 2,
+    "actual_event": "PBKS lose 3rd wicket in the 4th over, top order crumbles to 19/3",
+    "state_before": "PBKS 8/2, chasing 200",
+    "state_after": "PBKS 19/3, all top-order batters dismissed",
+    "match_control_swing": -22.0, "pivot_severity": 0.75,
+    "score_pressure_change": "Required rate jumped to 11.3 per over with only middle and lower order left",
+    "why_it_mattered": "Three quick wickets in the powerplay left PBKS with no foundation for a big chase, and the required rate climbed beyond recovery",
+    "evidence_indicators": ["3 wickets in 4 overs", "top_order_failure", "19/3 in chase of 200"]
+  },
+  {
+    "match_id": "ipl2024_rcb_pbks", "pivot_id": "PV-M10-02", "over_or_ball": "16.1", "innings_number": 2,
+    "actual_event": "PBKS lower order launches counterattack, scoring 70 off last 5 overs",
+    "state_before": "PBKS 93/7, match effectively over",
+    "state_after": "PBKS 163/9, adding respectability to the scorecard",
+    "match_control_swing": 8.0, "pivot_severity": 0.4,
+    "score_pressure_change": "Lower-order hitting reduced margin from 107 runs to 36 runs",
+    "why_it_mattered": "While insufficient to change the result, the lower-order rally highlighted that the top-order failure, not overall batting depth, was the primary cause of defeat",
+    "evidence_indicators": ["70 off last 5 overs", "lower-order rally", "partnership_breakdown at top"]
+  }
+]

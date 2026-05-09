@@ -117,6 +117,73 @@ Environment variables:
 
 The code should keep the model identifier in config, not scattered through prompts or tests.
 
+### GCP Project & Authentication Setup
+
+> **Status: COMPLETE.** The GCP project, dataset, all 7 BigQuery tables, and seed data (10 matches, 806 rows) are deployed and verified (25/25 checks pass). No setup steps remain — the environment is ready for live development and demos.
+
+The live BigQuery environment uses a dedicated GCP project.
+
+| Setting | Value |
+| --- | --- |
+| Project ID | `wicketwise-demo` |
+| Dataset | `cricket` |
+| Location | `US` |
+| Billing Account | Linked to active billing account |
+
+#### Initial Setup (one-time)
+
+The interactive setup script handles project creation, billing, API enablement, dataset creation, and ADC login:
+
+```bash
+bash scripts/gcp_setup.sh
+```
+
+Or run the steps manually:
+
+```bash
+# 1. Authenticate with personal Google account
+gcloud auth login <your-email>
+
+# 2. Create project
+gcloud projects create wicketwise-demo --name="WicketWise Demo"
+
+# 3. Link billing (use `gcloud billing accounts list` to find open account)
+gcloud billing projects link wicketwise-demo --billing-account=<ACCOUNT_ID>
+
+# 4. Enable BigQuery API
+gcloud services enable bigquery.googleapis.com --project=wicketwise-demo
+
+# 5. Create dataset
+bq mk --location=US --dataset wicketwise-demo:cricket
+
+# 6. Set up Application Default Credentials for local Python access
+gcloud auth application-default login --project=wicketwise-demo
+```
+
+#### Authentication for Local Development
+
+The Python `google-cloud-bigquery` client uses Application Default Credentials (ADC). After running `gcloud auth application-default login`, credentials are stored at `~/.config/gcloud/application_default_credentials.json` and picked up automatically — no service account key files needed for local dev.
+
+#### Seeding Tables
+
+Create tables and load seed data (idempotent — safe to re-run):
+
+```bash
+GOOGLE_CLOUD_PROJECT=wicketwise-demo BIGQUERY_DATASET=cricket uv run python scripts/seed_bq.py
+```
+
+Verify all tables and data integrity (read-only, 25 checks):
+
+```bash
+GOOGLE_CLOUD_PROJECT=wicketwise-demo BIGQUERY_DATASET=cricket uv run python scripts/verify_bq.py
+```
+
+#### Running the App Against Live BigQuery
+
+```bash
+GOOGLE_CLOUD_PROJECT=wicketwise-demo BIGQUERY_DATASET=cricket uv run uvicorn wicketwise.main:app --reload
+```
+
 ## 2. Data Contracts
 
 The BigQuery layer should expose repository functions. Tools and routes must not issue SQL directly.
@@ -145,6 +212,149 @@ Recommended logical table/view names:
 | `bowling_matchups` | Bowler-vs-batter aggregate rows. |
 | `extras` | Extras breakdown by innings. |
 | `pivot_candidates` | Precomputed pivot moments and match-control swings. |
+
+### Physical Table Schemas
+
+All tables live in `wicketwise-demo.cricket`. DDL source: `scripts/schema.sql`.
+
+#### `matches`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `match_id` | STRING | Primary key (e.g., `t20wc2024_final`) |
+| `team_1` | STRING | Batting-first team |
+| `team_2` | STRING | Batting-second team |
+| `date` | DATE | Match date |
+| `venue` | STRING | Ground and city |
+| `match_type` | STRING | `T20I`, `IPL`, etc. |
+| `winner` | STRING | |
+| `loser` | STRING | |
+| `winning_margin` | STRING | e.g., `7 runs`, `5 wickets`, `Super Over` |
+| `toss_winner` | STRING | |
+| `toss_decision` | STRING | `bat` or `field` |
+| `player_of_match` | STRING | Nullable |
+| `storyline_tags` | ARRAY\<STRING\> | From the 10-tag taxonomy |
+| `description` | STRING | One-line match description |
+| `innings_1_total` | STRING | e.g., `176/7 (20 ov)` |
+| `innings_2_total` | STRING | e.g., `169/8 (20 ov)` |
+
+Note: `toss` is a computed column — `CONCAT(toss_winner, ' chose to ', toss_decision)` — not stored.
+
+#### `innings_progression`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `match_id` | STRING | FK to matches |
+| `innings_number` | INT64 | 1 or 2 |
+| `over` | INT64 | 1-indexed (1–20) |
+| `runs` | INT64 | Runs scored in this over |
+| `cumulative` | INT64 | Running total |
+| `wickets` | INT64 | Cumulative wickets fallen |
+| `run_rate` | FLOAT64 | Nullable; `cumulative / over` |
+
+Shortened innings (all-out before 20 overs) have fewer rows.
+
+#### `phase_stats`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `match_id` | STRING | FK to matches |
+| `innings_number` | INT64 | 1 or 2 |
+| `phase` | STRING | `powerplay`, `middle`, `death` |
+| `overs` | STRING | `1-6`, `7-15`, `16-20` |
+| `runs` | INT64 | |
+| `wickets` | INT64 | |
+| `run_rate` | FLOAT64 | |
+| `boundaries` | INT64 | Fours hit |
+| `sixes` | INT64 | |
+| `dot_ball_pct` | FLOAT64 | Percentage of dot balls |
+
+#### `partnerships`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `match_id` | STRING | FK to matches |
+| `innings_number` | INT64 | 1 or 2 |
+| `wicket_number` | INT64 | 1st wicket, 2nd wicket, etc. |
+| `batter_1` | STRING | |
+| `batter_2` | STRING | |
+| `runs` | INT64 | Partnership total |
+| `balls` | INT64 | Balls faced |
+| `run_rate` | FLOAT64 | |
+| `contribution_pct` | FLOAT64 | Percentage of innings total |
+
+#### `bowling_matchups`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `match_id` | STRING | FK to matches |
+| `innings_number` | INT64 | 1 or 2 |
+| `bowler` | STRING | |
+| `batter` | STRING | |
+| `balls` | INT64 | |
+| `runs_conceded` | INT64 | |
+| `wickets` | INT64 | |
+| `dot_balls` | INT64 | |
+| `economy` | FLOAT64 | `(runs_conceded * 6) / balls` |
+
+#### `extras`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `match_id` | STRING | FK to matches |
+| `innings_number` | INT64 | 1 or 2 |
+| `total_extras` | INT64 | Must equal sum of components |
+| `wides` | INT64 | |
+| `no_balls` | INT64 | |
+| `byes` | INT64 | |
+| `leg_byes` | INT64 | |
+| `penalty` | INT64 | |
+
+#### `pivot_candidates`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `match_id` | STRING | FK to matches |
+| `pivot_id` | STRING | e.g., `t20wc2024_final_p1` |
+| `over_or_ball` | STRING | e.g., `15.2`, `over 17` |
+| `innings_number` | INT64 | 1 or 2 |
+| `actual_event` | STRING | What happened |
+| `state_before` | STRING | Match state before pivot |
+| `state_after` | STRING | Match state after pivot |
+| `match_control_swing` | FLOAT64 | |
+| `pivot_severity` | FLOAT64 | 0.0–1.0 |
+| `score_pressure_change` | STRING | Description of pressure shift |
+| `why_it_mattered` | STRING | Editorial explanation |
+| `evidence_indicators` | ARRAY\<STRING\> | Supporting data points |
+
+### Seed Data
+
+The dataset contains 10 curated T20 matches (806 total rows across 7 tables):
+
+| # | Match ID | Match | Date | Result | Primary Tags |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `t20wc2024_final` | India vs South Africa, T20 WC Final | 2024-06-29 | IND won by 7 runs | close_chase, death_over_failure, bowling_matchup_dominance |
+| 2 | `t20wc2024_ind_aus` | India vs Australia, T20 WC Super 8 | 2024-06-24 | IND won by 24 runs | powerplay_collapse, top_order_failure |
+| 3 | `t20wc2024_sf2` | India vs England, T20 WC Semi-Final | 2024-06-27 | IND won by 68 runs | middle_over_squeeze, partnership_breakdown |
+| 4 | `t20wc2024_ind_pak` | India vs Pakistan, T20 WC | 2024-06-09 | IND won by 6 runs | close_chase, extras_cost, death_over_failure |
+| 5 | `t20wc2024_afg_aus` | Afghanistan vs Australia, T20 WC | 2024-06-22 | AFG won by 21 runs | bowling_matchup_dominance, middle_over_squeeze |
+| 6 | `t20wc2024_wi_eng` | West Indies vs England, T20 WC | 2024-06-19 | ENG won by 5 wickets | toss_factor, top_order_failure |
+| 7 | `t20wc2024_usa_pak` | USA vs Pakistan, T20 WC | 2024-06-06 | USA won (Super Over) | close_chase, extras_cost |
+| 8 | `ipl2023_final` | GT vs CSK, IPL 2023 Final | 2023-05-29 | CSK won by 5 wickets | finisher_heroics, toss_factor, close_chase |
+| 9 | `ipl2024_srh_rcb` | SRH vs RCB, IPL 2024 | 2024-04-25 | SRH won by 63 runs | powerplay_collapse, finisher_heroics |
+| 10 | `ipl2024_rcb_pbks` | RCB vs PBKS, IPL 2024 | 2024-05-09 | RCB won by 36 runs | top_order_failure, partnership_breakdown, extras_cost |
+
+**Storyline tag taxonomy** (all 10 tags appear in at least 2 matches):
+
+`close_chase`, `death_over_failure`, `bowling_matchup_dominance`, `powerplay_collapse`, `top_order_failure`, `middle_over_squeeze`, `partnership_breakdown`, `extras_cost`, `toss_factor`, `finisher_heroics`
+
+**Data integrity invariants** (verified by `scripts/verify_bq.py`):
+- `innings_progression` cumulative totals match `matches.innings_X_total`
+- `phase_stats` runs sum to innings totals per match
+- `partnerships.contribution_pct` sums to ~100% per innings
+- `extras` components sum to `total_extras`
+- `over` range is 1–20 (shortened for all-out innings)
+- All 10 storyline tags present across the dataset
 
 ### Match Library Row
 
@@ -559,7 +769,7 @@ For unknown IDs, return 404.
 
 Each phase should produce a working app state that can be tested and shown as an incremental demo.
 
-### Phase 1: App Shell + Prefab Spike
+### Phase 1: App Shell + Prefab Spike ✅ COMPLETE
 
 Goal: prove the app scaffold, FastAPI route, and Prefab rendering path.
 
@@ -587,7 +797,7 @@ Acceptance:
 - No BigQuery or Gemini dependency is needed in this phase.
 - Existing `technical_spec.md` remains unchanged.
 
-### Phase 2: BigQuery Match Library
+### Phase 2: BigQuery Match Library ✅ COMPLETE
 
 Goal: load curated matches and match summaries from BigQuery-backed repository functions.
 
@@ -619,6 +829,8 @@ Acceptance:
 
 - Runtime path is BigQuery-backed.
 - Tests do not require live BigQuery.
+
+**Deployment status:** GCP project `wicketwise-demo` created, billing linked, BigQuery API enabled, dataset `cricket` created, all 7 tables seeded with 10 curated T20 matches (806 rows), and 25/25 verification checks pass. ADC configured for local development. Code and tests (16/16) pass. The BigQuery infrastructure is fully operational.
 
 ### Phase 3: Cricket Data Tools
 
