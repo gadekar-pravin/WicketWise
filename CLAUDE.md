@@ -63,8 +63,28 @@ Live BigQuery setup:
   - `seed_data/*.json` — 7 fixture files
 - Re-seed anytime: `GOOGLE_CLOUD_PROJECT=wicketwise-demo BIGQUERY_DATASET=cricket uv run python scripts/seed_bq.py`
 
+## Cricket data tools (Phase 3)
+
+- 7 tool functions in `tools/cricket.py`: get_match_summary, get_innings_progression, get_phase_performance, get_partnerships, get_bowling_matchups, get_extras_summary, get_pivot_candidates
+- Gemini FunctionDeclarations in `tools/declarations.py`
+- Tools return plain dicts; errors return `{"error": ..., "match_id": ..., "tool": ...}`
+- `build_evidence_preview()` wires tool outputs into `/api/match-data/{match_id}` response
+- `CricketDataRepository` Protocol in `tools/cricket.py` for DI
+
+## Agent loop & analysis state (Phase 4)
+
+- Pydantic schemas in `agent/schemas.py`: AnalysisState, AgentEvent, EvidenceObject, PlanOutput, HypothesisJudgment, FactorAttributionOutput, FinalVerdict, SelfCheckOutput
+- 8 ordered phases: plan → evidence → judge → pivot → counterfactual → attribution → verdict → self_check
+- 9 reasoning types: planning, lookup, comparison, causal_analysis, counterfactual, arithmetic, synthesis, verification, fallback
+- `AnalysisStore` in `analysis/state.py`: thread-safe in-memory store (RLock)
+- Deterministic mock loop in `agent/loop.py` using fixture/tool data
+- Slot renderers in `analysis/renderer.py` for trace, evidence, hypotheses, pivots, counterfactuals, attribution, verdict, self-check
+- API routes: `POST /api/analyze` (starts background analysis), `GET /api/status/{analysis_id}` (returns slot trees)
+- `ANALYSIS_MODE=mock` runs deterministic loop; no Gemini dependency needed
+
 ## Current status
 
-- Phase 2 complete: data layer, API routes, dashboard shell
+- Phases 1–4 complete: app shell, data layer, cricket tools, mock agent loop
 - BigQuery infrastructure deployed: project, dataset, 7 tables seeded and verified (25/25 checks pass)
-- Phase 3 next: agent loop, tools, analysis state, rendering
+- Full mock analysis demo works end-to-end (select match → analyze → polling fills all dashboard slots)
+- Phase 5 next: Gemini tool-using agent (replace mock reasoning with live Gemini)
