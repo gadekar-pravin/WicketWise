@@ -12,6 +12,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Architecture
 
 - Three layers: Browser (Prefab UI) ← FastAPI ← Gemini API + Tools ← BigQuery
+- Prefab UI source: `/Users/pravingadekar/Documents/EAG3/prefab` (renderer, Python SDK, tests)
 - Polling-based updates (2s interval), no SSE/WebSocket
 - Slot-based rendering: agent populates Prefab Slots via SetState
 - Repository pattern for data access; tools must not issue raw SQL

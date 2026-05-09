@@ -25,8 +25,9 @@ AnalysisRunner = Callable[[str, BigQueryMatchRepository, AnalysisStore], None]
 
 
 @app.get("/", response_class=HTMLResponse)
-def dashboard() -> HTMLResponse:
-    return HTMLResponse(build_dashboard().html())
+def dashboard(repository: MatchRepositoryDep) -> HTMLResponse:
+    matches = repository.list_matches()
+    return HTMLResponse(build_dashboard(matches).html())
 
 
 @app.get("/api/matches", response_model=list[MatchLibraryRow])

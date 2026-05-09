@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from prefab_ui.actions import Fetch, SetInterval, SetState
 from prefab_ui.app import PrefabApp
 from prefab_ui.components import (
@@ -39,6 +41,9 @@ from prefab_ui.components import (
 )
 from prefab_ui.components.charts import ChartSeries, LineChart
 
+if TYPE_CHECKING:
+    from wicketwise.data.schemas import MatchLibraryRow
+
 DASHBOARD_SLOT_KEYS = (
     "match_summary_slot",
     "progression_slot",
@@ -53,11 +58,11 @@ DASHBOARD_SLOT_KEYS = (
 )
 
 
-def build_dashboard() -> PrefabApp:
+def build_dashboard(matches: list[MatchLibraryRow] | None = None) -> PrefabApp:
     """Build the WicketWise dashboard with Phase 6 demo-ready polish."""
     with Column(gap=6, css_class="min-h-screen p-6") as view:
         _build_header()
-        _build_match_controls()
+        _build_match_controls(matches or [])
         _build_status_panel()
 
         with Grid(columns={"default": 1, "lg": 2}, gap=6):
@@ -104,7 +109,6 @@ def build_dashboard() -> PrefabApp:
         title="WicketWise",
         view=view,
         state={
-            "matches": [],
             "selected_match_id": "",
             "selected_match": None,
             "analysis_id": "",
@@ -112,14 +116,6 @@ def build_dashboard() -> PrefabApp:
             "error": None,
             **{slot_key: None for slot_key in DASHBOARD_SLOT_KEYS},
         },
-        on_mount=Fetch.get(
-            "/api/matches",
-            on_success=[
-                SetState("matches", RESULT),
-                SetState("error", ""),
-            ],
-            on_error=SetState("error", "Unable to load curated matches."),
-        ),
     )
 
 
@@ -135,7 +131,7 @@ def _build_header() -> None:
             Badge("{{ analysis_status }}", variant="info")
 
 
-def _build_match_controls() -> None:
+def _build_match_controls(matches: list[MatchLibraryRow]) -> None:
     with Card():
         with CardHeader():
             CardTitle("Match Investigation")
@@ -155,12 +151,10 @@ def _build_match_controls() -> None:
                             *_clear_slot_actions(),
                         ],
                     ):
-                        with ForEach("matches") as match:
+                        for match in matches:
                             SelectOption(
-                                value=match["match_id"],
-                                label=(
-                                    f"{match['team_1']} vs {match['team_2']} - {match['date']}"
-                                ),
+                                value=match.match_id,
+                                label=f"{match.team_1} vs {match.team_2} - {match.date}",
                             )
                 Button(
                     "Load Match",
@@ -211,10 +205,14 @@ def _build_match_controls() -> None:
 
 def _build_status_panel() -> None:
     with Column(gap=3):
-        with If("analysis_status == 'idle'"):
+        with If("analysis_status == 'idle' && !error"):
             with Alert(variant="info", icon="circle"):
                 AlertTitle("Idle")
                 AlertDescription("Load a curated match, then start an investigation.")
+        with If("analysis_status == 'idle' && error"):
+            with Alert(variant="destructive", icon="triangle-alert"):
+                AlertTitle("Load error")
+                AlertDescription("{{ error }}")
         with If("analysis_status == 'running'"):
             with Alert(variant="info", icon="loader"):
                 with Row(gap=3, align="center"):

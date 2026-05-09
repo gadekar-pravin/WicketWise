@@ -26,14 +26,18 @@ def test_app_imports_successfully():
 
 
 def test_root_returns_dashboard_html():
-    client = TestClient(app)
+    app.dependency_overrides[get_match_repository] = FakeRepository
+    try:
+        client = TestClient(app)
 
-    response = client.get("/")
+        response = client.get("/")
 
-    assert response.status_code == 200
-    assert response.headers["content-type"].startswith("text/html")
-    assert "WicketWise" in response.text
-    assert "prefab:initial-data" in response.text
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/html")
+        assert "WicketWise" in response.text
+        assert "prefab:initial-data" in response.text
+    finally:
+        app.dependency_overrides.pop(get_match_repository, None)
 
 
 class FakeRepository:

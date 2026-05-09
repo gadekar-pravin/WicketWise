@@ -6,6 +6,42 @@ from typing import Any
 from prefab_ui.app import PrefabApp
 
 from wicketwise.dashboard.app import DASHBOARD_SLOT_KEYS, build_dashboard
+from wicketwise.data.schemas import MatchLibraryRow
+
+_SAMPLE_MATCHES = [
+    MatchLibraryRow(
+        match_id="m1",
+        team_1="India",
+        team_2="Australia",
+        date="2024-06-24",
+        venue="Test Ground",
+        match_type="T20I",
+        winner="India",
+        loser="Australia",
+        winning_margin="24 runs",
+        toss_winner="India",
+        toss_decision="bat",
+        player_of_match="Player A",
+        storyline_tags=["tag1"],
+        description="Test match",
+    ),
+    MatchLibraryRow(
+        match_id="m2",
+        team_1="England",
+        team_2="Pakistan",
+        date="2024-06-20",
+        venue="Test Ground 2",
+        match_type="T20I",
+        winner="England",
+        loser="Pakistan",
+        winning_margin="5 wickets",
+        toss_winner="England",
+        toss_decision="field",
+        player_of_match="Player B",
+        storyline_tags=["tag2"],
+        description="Test match 2",
+    ),
+]
 
 
 def find_components(data: Any, component_type: str) -> list[dict[str, Any]]:
@@ -66,7 +102,6 @@ def test_build_dashboard_contains_core_slots():
 def test_build_dashboard_initial_state_matches_phase_2_contract():
     state = build_dashboard().to_json()["state"]
 
-    assert state["matches"] == []
     assert state["selected_match_id"] == ""
     assert state["selected_match"] is None
     assert state["analysis_status"] == "idle"
@@ -74,24 +109,26 @@ def test_build_dashboard_initial_state_matches_phase_2_contract():
         assert state[slot_key] is None
 
 
-def test_build_dashboard_fetches_matches_on_mount():
-    tree = build_dashboard().to_json()
-    fetch_actions = find_actions(tree, "fetch")
+def test_build_dashboard_populates_selector_from_matches():
+    tree = build_dashboard(_SAMPLE_MATCHES).to_json()
+    selects = find_components(tree, "Select")
+    select_options = find_components(tree, "SelectOption")
 
-    assert any(action["url"] == "/api/matches" for action in fetch_actions)
+    assert selects[0]["disabled"] is False
+    assert len(select_options) == 2
+    assert select_options[0]["value"] == "m1"
+    assert select_options[0]["label"] == "India vs Australia - 2024-06-24"
+    assert select_options[1]["value"] == "m2"
+    assert select_options[1]["label"] == "England vs Pakistan - 2024-06-20"
 
 
-def test_build_dashboard_populates_selector_from_matches_state():
+def test_build_dashboard_no_matches_produces_empty_selector():
     tree = build_dashboard().to_json()
     selects = find_components(tree, "Select")
     select_options = find_components(tree, "SelectOption")
-    loops = find_components(tree, "ForEach")
 
     assert selects[0]["disabled"] is False
-    assert any(loop["key"] == "matches" for loop in loops)
-    assert select_options[0]["value"].endswith(".match_id }}")
-    assert "team_1" in select_options[0]["label"]
-    assert "team_2" in select_options[0]["label"]
+    assert len(select_options) == 0
 
 
 def test_build_dashboard_load_button_fetches_selected_match_data():
