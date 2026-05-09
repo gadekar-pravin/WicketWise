@@ -65,11 +65,7 @@ def build_dashboard() -> PrefabApp:
                     "hypotheses_slot",
                     "Agent-generated candidate causes will appear here.",
                 )
-                _build_slot_card(
-                    "Evidence Ledger",
-                    "evidence_slot",
-                    "Normalized evidence rows will appear here.",
-                )
+                _build_evidence_preview_slot()
                 _build_slot_card(
                     "Factor Attribution",
                     "attribution_slot",
@@ -77,11 +73,7 @@ def build_dashboard() -> PrefabApp:
                 )
 
         with Grid(columns={"default": 1, "lg": 2}, gap=6):
-            _build_slot_card(
-                "Pivot Moments",
-                "pivots_slot",
-                "Key match-control swings will appear here.",
-            )
+            _build_pivot_preview_slot()
             _build_slot_card(
                 "Counterfactuals",
                 "counterfactuals_slot",
@@ -128,7 +120,7 @@ def _build_header() -> None:
         with Column(gap=2):
             with Row(gap=3, align="center"):
                 H1("WicketWise")
-                Badge("Phase 2 match library", variant="secondary")
+                Badge("Phase 3 cricket data tools", variant="secondary")
             Lead("The AI does not merely answer. It investigates.")
         Badge("Idle", variant="info")
 
@@ -255,7 +247,10 @@ def _build_trace_panel() -> None:
             with Slot("trace_slot"):
                 with Column(gap=3):
                     _build_trace_event("plan", "Planning hypothesis taxonomy.")
-                    _build_trace_event("evidence", "Tool requests will appear as safe summaries.")
+                    _build_trace_event(
+                        "evidence",
+                        "Deterministic cricket tools now preview the raw evidence surface.",
+                    )
                     _build_trace_event(
                         "verdict",
                         "A cited verdict will appear after analysis completes.",
@@ -275,3 +270,88 @@ def _build_slot_card(title: str, slot_name: str, fallback: str) -> None:
         with CardContent():
             with Slot(slot_name):
                 Muted(fallback)
+
+
+def _build_evidence_preview_slot() -> None:
+    with Card():
+        with CardHeader():
+            H3("Evidence Preview")
+            CardDescription("Raw deterministic tool outputs for phase and matchup evidence.")
+        with CardContent():
+            with Slot("evidence_slot"):
+                with If("selected_match.evidence_preview"):
+                    with Column(gap=5):
+                        with ForEach("selected_match.evidence_preview.innings") as innings:
+                            with Column(gap=3):
+                                with Row(gap=2, align="center"):
+                                    Badge(
+                                        f"Innings {innings['innings_number']}",
+                                        variant="outline",
+                                    )
+                                    Muted("Tool-backed rows")
+                                Text("Phase Performance")
+                                DataTable(
+                                    columns=[
+                                        DataTableColumn(key="phase", header="Phase"),
+                                        DataTableColumn(key="overs", header="Overs"),
+                                        DataTableColumn(key="runs", header="Runs"),
+                                        DataTableColumn(key="wickets", header="Wickets"),
+                                        DataTableColumn(key="run_rate", header="Run Rate"),
+                                        DataTableColumn(
+                                            key="dot_ball_pct",
+                                            header="Dot Ball %",
+                                        ),
+                                    ],
+                                    rows=innings["phase_performance"]["rows"],
+                                    paginated=False,
+                                )
+                                Text("Bowling Matchups")
+                                DataTable(
+                                    columns=[
+                                        DataTableColumn(key="bowler", header="Bowler"),
+                                        DataTableColumn(key="batter", header="Batter"),
+                                        DataTableColumn(key="balls", header="Balls"),
+                                        DataTableColumn(
+                                            key="runs_conceded",
+                                            header="Runs",
+                                        ),
+                                        DataTableColumn(key="wickets", header="Wickets"),
+                                        DataTableColumn(key="economy", header="Economy"),
+                                    ],
+                                    rows=innings["bowling_matchups"]["rows"],
+                                    paginated=True,
+                                    pageSize=5,
+                                )
+                with Else():
+                    Muted("Load a match to preview deterministic tool-backed evidence.")
+
+
+def _build_pivot_preview_slot() -> None:
+    with Card():
+        with CardHeader():
+            H3("Pivot Moments")
+            CardDescription("Precomputed match-control swings from the cricket tools.")
+        with CardContent():
+            with Slot("pivots_slot"):
+                with If("selected_match.evidence_preview"):
+                    DataTable(
+                        columns=[
+                            DataTableColumn(key="over_or_ball", header="Over/Ball"),
+                            DataTableColumn(key="innings_number", header="Innings"),
+                            DataTableColumn(key="actual_event", header="Event"),
+                            DataTableColumn(
+                                key="match_control_swing",
+                                header="Control Swing",
+                            ),
+                            DataTableColumn(key="pivot_severity", header="Severity"),
+                            DataTableColumn(
+                                key="score_pressure_change",
+                                header="Pressure Change",
+                            ),
+                        ],
+                        rows=Rx("selected_match.evidence_preview.pivot_candidates.rows"),
+                        paginated=True,
+                        pageSize=5,
+                    )
+                with Else():
+                    Muted("Load a match to preview precomputed pivot candidates.")

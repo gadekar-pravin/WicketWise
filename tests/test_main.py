@@ -5,7 +5,16 @@ from datetime import date
 from fastapi.testclient import TestClient
 
 from wicketwise.data.repository import get_match_repository
-from wicketwise.data.schemas import InningsProgressionRow, MatchLibraryRow, MatchSummary
+from wicketwise.data.schemas import (
+    BowlingMatchupRow,
+    ExtrasSummaryRow,
+    InningsProgressionRow,
+    MatchLibraryRow,
+    MatchSummary,
+    PartnershipRow,
+    PhasePerformanceRow,
+    PivotCandidateRow,
+)
 from wicketwise.main import app
 
 
@@ -76,6 +85,92 @@ class FakeRepository:
             )
         ]
 
+    def get_phase_performance(
+        self,
+        match_id: str,
+        innings_number: int,
+    ) -> list[PhasePerformanceRow]:
+        return [
+            PhasePerformanceRow(
+                match_id=match_id,
+                innings_number=innings_number,
+                phase="powerplay",
+                overs="1-6",
+                runs=36,
+                wickets=2,
+                run_rate=6.0,
+                boundaries=4,
+                sixes=1,
+                dot_ball_pct=38.9,
+            )
+        ]
+
+    def get_partnerships(self, match_id: str, innings_number: int) -> list[PartnershipRow]:
+        return [
+            PartnershipRow(
+                match_id=match_id,
+                innings_number=innings_number,
+                wicket_number=1,
+                batter_1="David Warner",
+                batter_2="Travis Head",
+                runs=4,
+                balls=3,
+                run_rate=8.0,
+                contribution_pct=2.2,
+            )
+        ]
+
+    def get_bowling_matchups(
+        self,
+        match_id: str,
+        innings_number: int,
+    ) -> list[BowlingMatchupRow]:
+        return [
+            BowlingMatchupRow(
+                match_id=match_id,
+                innings_number=innings_number,
+                bowler="Jasprit Bumrah",
+                batter="David Warner",
+                balls=6,
+                runs_conceded=2,
+                wickets=1,
+                dot_balls=4,
+                economy=2.0,
+            )
+        ]
+
+    def get_extras_summary(self, match_id: str, innings_number: int) -> list[ExtrasSummaryRow]:
+        return [
+            ExtrasSummaryRow(
+                match_id=match_id,
+                innings_number=innings_number,
+                total_extras=5,
+                wides=2,
+                no_balls=1,
+                byes=1,
+                leg_byes=1,
+                penalty=0,
+            )
+        ]
+
+    def get_pivot_candidates(self, match_id: str) -> list[PivotCandidateRow]:
+        return [
+            PivotCandidateRow(
+                match_id=match_id,
+                pivot_id="PV-001",
+                over_or_ball="1.1",
+                innings_number=2,
+                actual_event="David Warner dismissed in the first over.",
+                state_before="AUS 0/0, chasing 206",
+                state_after="AUS 4/1",
+                match_control_swing=-15.0,
+                pivot_severity=0.6,
+                score_pressure_change="Required rate pressure rose immediately.",
+                why_it_mattered="The early wicket exposed the middle order.",
+                evidence_indicators=["first-over wicket"],
+            )
+        ]
+
 
 def test_api_matches_returns_curated_rows():
     app.dependency_overrides[get_match_repository] = lambda: FakeRepository()
@@ -104,6 +199,9 @@ def test_api_match_data_returns_summary_and_progression():
     payload = response.json()
     assert payload["summary"]["winner"] == "India"
     assert payload["progression"][0]["cumulative"] == 12
+    assert payload["evidence_preview"]["match_id"] == "t20-001"
+    assert payload["evidence_preview"]["innings"][0]["phase_performance"]["available"] is True
+    assert payload["evidence_preview"]["pivot_candidates"]["rows"][0]["pivot_id"] == "PV-001"
 
 
 def test_api_match_data_unknown_match_returns_404():

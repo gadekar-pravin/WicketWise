@@ -48,7 +48,7 @@ def test_build_dashboard_contains_phase_2_shell_markers():
     assert "WicketWise" in tree_str
     assert "Match Selector" in tree_str
     assert "Reasoning Trace" in tree_str
-    assert "Phase 2 match library" in tree_str
+    assert "Phase 3 cricket data tools" in tree_str
     assert "The AI does not merely answer. It investigates." in tree_str
 
 
@@ -99,3 +99,13 @@ def test_build_dashboard_load_button_fetches_selected_match_data():
 
     assert load_button["disabled"] == "{{ !selected_match_id }}"
     assert load_button["onClick"]["url"] == "/api/match-data/{{ selected_match_id }}"
+
+
+def test_build_dashboard_contains_phase_3_tool_preview_regions():
+    tree = build_dashboard().to_json()
+    tree_str = json.dumps(tree)
+
+    assert "Evidence Preview" in tree_str
+    assert "Phase Performance" in tree_str
+    assert "Bowling Matchups" in tree_str
+    assert "selected_match.evidence_preview.pivot_candidates.rows" in tree_str

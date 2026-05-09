@@ -8,6 +8,7 @@ from fastapi.responses import HTMLResponse
 from wicketwise.dashboard.app import build_dashboard
 from wicketwise.data.repository import BigQueryMatchRepository, get_match_repository
 from wicketwise.data.schemas import MatchDataResponse, MatchLibraryRow
+from wicketwise.tools.cricket import build_evidence_preview
 
 app = FastAPI(title="WicketWise")
 
@@ -33,4 +34,5 @@ def get_match_data(match_id: str, repository: MatchRepositoryDep) -> MatchDataRe
     return MatchDataResponse(
         summary=summary,
         progression=repository.get_match_progression(match_id),
+        evidence_preview=build_evidence_preview(match_id, repository),
     )
