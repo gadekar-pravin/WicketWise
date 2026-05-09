@@ -82,9 +82,20 @@ Live BigQuery setup:
 - API routes: `POST /api/analyze` (starts background analysis), `GET /api/status/{analysis_id}` (returns slot trees)
 - `ANALYSIS_MODE=mock` runs deterministic loop; no Gemini dependency needed
 
+## Dashboard polish (Phase 6)
+
+- LineChart for innings progression (cumulative by over, both innings), backed by `progression_chart` in MatchDataResponse
+- Metric components for match summary (winner, loser, innings 1/2 totals)
+- Status panel with Alert/Loader for idle, running, failed, complete states
+- Failure notices (`_render_failure_notice`) in all renderer slots when `status == "failed"`
+- Evidence DataTable includes Claim column; self-check badge uses warning variant on issues
+- Renderers use `component.to_json()` for serialization
+- `build_progression_chart()` in main.py pivots progression rows into chart-ready format
+- Three-match mock end-to-end test validates full analysis pipeline
+
 ## Current status
 
-- Phases 1–4 complete: app shell, data layer, cricket tools, mock agent loop
+- Phases 1–6 complete: app shell, data layer, cricket tools, mock agent loop, Gemini agent, dashboard polish
 - BigQuery infrastructure deployed: project, dataset, 7 tables seeded and verified (25/25 checks pass)
-- Full mock analysis demo works end-to-end (select match → analyze → polling fills all dashboard slots)
-- Phase 5 next: Gemini tool-using agent (replace mock reasoning with live Gemini)
+- Full mock and live analysis demo works end-to-end
+- Phase 7 next: demo readiness (setup docs, demo script, smoke tests)
