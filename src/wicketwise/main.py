@@ -1,14 +1,17 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Annotated
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
 
+from wicketwise.agent.gemini import run_gemini_analysis
 from wicketwise.agent.loop import run_mock_analysis
 from wicketwise.agent.schemas import AnalysisStatusResponse, AnalyzeRequest, AnalyzeResponse
 from wicketwise.analysis.renderer import render_status_slots
-from wicketwise.analysis.state import analysis_store
+from wicketwise.analysis.state import AnalysisStore, analysis_store
+from wicketwise.config import Settings, get_settings
 from wicketwise.dashboard.app import build_dashboard
 from wicketwise.data.repository import BigQueryMatchRepository, get_match_repository
 from wicketwise.data.schemas import MatchDataResponse, MatchLibraryRow
@@ -17,6 +20,8 @@ from wicketwise.tools.cricket import build_evidence_preview
 app = FastAPI(title="WicketWise")
 
 MatchRepositoryDep = Annotated[BigQueryMatchRepository, Depends(get_match_repository)]
+SettingsDep = Annotated[Settings, Depends(get_settings)]
+AnalysisRunner = Callable[[str, BigQueryMatchRepository, AnalysisStore], None]
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -42,18 +47,25 @@ def get_match_data(match_id: str, repository: MatchRepositoryDep) -> MatchDataRe
     )
 
 
+def get_analysis_runner(settings: SettingsDep) -> AnalysisRunner:
+    if settings.analysis_mode == "mock":
+        return run_mock_analysis
+    return run_gemini_analysis
+
+
 @app.post("/api/analyze", response_model=AnalyzeResponse)
 def start_analysis(
     request: AnalyzeRequest,
     background_tasks: BackgroundTasks,
     repository: MatchRepositoryDep,
+    analysis_runner: Annotated[AnalysisRunner, Depends(get_analysis_runner)],
 ) -> AnalyzeResponse:
     summary = repository.get_match_summary(request.match_id)
     if summary is None:
         raise HTTPException(status_code=404, detail="Match not found.")
 
     state = analysis_store.create(match_id=request.match_id, losing_team=summary.loser)
-    background_tasks.add_task(run_mock_analysis, state.analysis_id, repository, analysis_store)
+    background_tasks.add_task(analysis_runner, state.analysis_id, repository, analysis_store)
     return AnalyzeResponse(analysis_id=state.analysis_id, status="running")
 
 

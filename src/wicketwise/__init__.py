@@ -1,2 +1,1 @@
 """WicketWise application package."""
-

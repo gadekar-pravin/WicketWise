@@ -149,8 +149,7 @@ def _build_match_controls() -> None:
                             SelectOption(
                                 value=match["match_id"],
                                 label=(
-                                    f"{match['team_1']} vs {match['team_2']}"
-                                    f" - {match['date']}"
+                                    f"{match['team_1']} vs {match['team_2']} - {match['date']}"
                                 ),
                             )
                 Button(

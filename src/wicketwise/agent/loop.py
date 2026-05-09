@@ -412,8 +412,7 @@ def _build_hypothesis_judgments(
                     f"{hypothesis} is supported by normalized evidence {', '.join(matches)}."
                     if matches
                     else (
-                        f"{hypothesis} remains uncertain because no direct tool row "
-                        "was available."
+                        f"{hypothesis} remains uncertain because no direct tool row was available."
                     )
                 ),
             )
@@ -486,9 +485,7 @@ def _build_verdict(
 ) -> FinalVerdict:
     cited_ids = [item.evidence_id for item in evidence[:5]]
     main_cause = (
-        state.factor_attribution.factors[0].name
-        if state.factor_attribution
-        else "Unknown"
+        state.factor_attribution.factors[0].name if state.factor_attribution else "Unknown"
     )
     secondary = [
         factor.name

@@ -4,6 +4,7 @@ from datetime import date
 
 from fastapi.testclient import TestClient
 
+from wicketwise.agent.loop import run_mock_analysis
 from wicketwise.analysis.state import analysis_store
 from wicketwise.data.repository import get_match_repository
 from wicketwise.data.schemas import (
@@ -16,7 +17,7 @@ from wicketwise.data.schemas import (
     PhasePerformanceRow,
     PivotCandidateRow,
 )
-from wicketwise.main import app
+from wicketwise.main import app, get_analysis_runner
 
 
 def test_app_imports_successfully():
@@ -221,6 +222,7 @@ def test_api_match_data_unknown_match_returns_404():
 def test_api_analyze_starts_mock_analysis():
     analysis_store.clear()
     app.dependency_overrides[get_match_repository] = lambda: FakeRepository()
+    app.dependency_overrides[get_analysis_runner] = lambda: run_mock_analysis
     client = TestClient(app)
 
     try:
@@ -261,6 +263,7 @@ def test_api_status_unknown_analysis_returns_404():
 def test_api_status_returns_completed_slot_payloads():
     analysis_store.clear()
     app.dependency_overrides[get_match_repository] = lambda: FakeRepository()
+    app.dependency_overrides[get_analysis_runner] = lambda: run_mock_analysis
     client = TestClient(app)
 
     try:
@@ -278,3 +281,29 @@ def test_api_status_returns_completed_slot_payloads():
     assert payload["evidence_slot"]["type"] == "Column"
     assert payload["hypotheses_slot"]["type"] == "Column"
     assert payload["verdict_slot"]["type"] == "Column"
+
+
+def test_api_analyze_uses_injected_live_runner():
+    analysis_store.clear()
+    app.dependency_overrides[get_match_repository] = lambda: FakeRepository()
+
+    def fake_live_runner(analysis_id, repository, store):
+        state = store.get(analysis_id)
+        assert state is not None
+        assert repository.get_match_summary(state.match_id) is not None
+        state.status = "complete"
+        store.save(state)
+
+    app.dependency_overrides[get_analysis_runner] = lambda: fake_live_runner
+    client = TestClient(app)
+
+    try:
+        start_response = client.post("/api/analyze", json={"match_id": "t20-001"})
+        analysis_id = start_response.json()["analysis_id"]
+        status_response = client.get(f"/api/status/{analysis_id}")
+    finally:
+        app.dependency_overrides.clear()
+        analysis_store.clear()
+
+    assert start_response.status_code == 200
+    assert status_response.json()["status"] == "complete"
