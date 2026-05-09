@@ -21,6 +21,19 @@ def find_components(data: Any, component_type: str) -> list[dict[str, Any]]:
     return results
 
 
+def find_actions(data: Any, action_type: str) -> list[dict[str, Any]]:
+    results = []
+    if isinstance(data, dict):
+        if data.get("action") == action_type:
+            results.append(data)
+        for value in data.values():
+            results.extend(find_actions(value, action_type))
+    elif isinstance(data, list):
+        for item in data:
+            results.extend(find_actions(item, action_type))
+    return results
+
+
 def test_build_dashboard_returns_prefab_app():
     result = build_dashboard()
 
@@ -28,13 +41,14 @@ def test_build_dashboard_returns_prefab_app():
     assert result.title == "WicketWise"
 
 
-def test_build_dashboard_contains_phase_1_shell_markers():
+def test_build_dashboard_contains_phase_2_shell_markers():
     tree = build_dashboard().to_json()
     tree_str = json.dumps(tree)
 
     assert "WicketWise" in tree_str
     assert "Match Selector" in tree_str
     assert "Reasoning Trace" in tree_str
+    assert "Phase 2 match library" in tree_str
     assert "The AI does not merely answer. It investigates." in tree_str
 
 
@@ -47,11 +61,41 @@ def test_build_dashboard_contains_core_slots():
         assert slot_key in slot_names
 
 
-def test_build_dashboard_initial_state_matches_phase_1_contract():
+def test_build_dashboard_initial_state_matches_phase_2_contract():
     state = build_dashboard().to_json()["state"]
 
     assert state["matches"] == []
     assert state["selected_match_id"] == ""
+    assert state["selected_match"] is None
     assert state["analysis_status"] == "idle"
     for slot_key in DASHBOARD_SLOT_KEYS:
         assert state[slot_key] is None
+
+
+def test_build_dashboard_fetches_matches_on_mount():
+    tree = build_dashboard().to_json()
+    fetch_actions = find_actions(tree, "fetch")
+
+    assert any(action["url"] == "/api/matches" for action in fetch_actions)
+
+
+def test_build_dashboard_populates_selector_from_matches_state():
+    tree = build_dashboard().to_json()
+    selects = find_components(tree, "Select")
+    select_options = find_components(tree, "SelectOption")
+    loops = find_components(tree, "ForEach")
+
+    assert selects[0]["disabled"] is False
+    assert any(loop["key"] == "matches" for loop in loops)
+    assert select_options[0]["value"].endswith(".match_id }}")
+    assert "team_1" in select_options[0]["label"]
+    assert "team_2" in select_options[0]["label"]
+
+
+def test_build_dashboard_load_button_fetches_selected_match_data():
+    tree = build_dashboard().to_json()
+    buttons = find_components(tree, "Button")
+    load_button = next(button for button in buttons if button["label"] == "Load Match")
+
+    assert load_button["disabled"] == "{{ !selected_match_id }}"
+    assert load_button["onClick"]["url"] == "/api/match-data/{{ selected_match_id }}"

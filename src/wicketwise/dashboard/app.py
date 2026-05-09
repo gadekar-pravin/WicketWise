@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+from prefab_ui.actions import Fetch, SetState
 from prefab_ui.app import PrefabApp
 from prefab_ui.components import (
     H1,
     H2,
     H3,
+    RESULT,
     Badge,
     Button,
     Card,
@@ -13,11 +15,17 @@ from prefab_ui.components import (
     CardHeader,
     CardTitle,
     Column,
+    DataTable,
+    DataTableColumn,
+    Else,
+    ForEach,
     Grid,
+    If,
     Lead,
     Muted,
     P,
     Row,
+    Rx,
     Select,
     SelectOption,
     Slot,
@@ -39,22 +47,14 @@ DASHBOARD_SLOT_KEYS = (
 
 
 def build_dashboard() -> PrefabApp:
-    """Build the Phase 1 WicketWise shell with real Prefab components."""
+    """Build the WicketWise dashboard with Phase 2 match-library wiring."""
     with Column(gap=6, css_class="min-h-screen p-6") as view:
         _build_header()
         _build_match_controls()
 
         with Grid(columns={"default": 1, "lg": 2}, gap=6):
-            _build_slot_card(
-                "Match Summary",
-                "match_summary_slot",
-                "Select a curated T20 match to load metadata in Phase 2.",
-            )
-            _build_slot_card(
-                "Innings Progression",
-                "progression_slot",
-                "Progression chart data will appear here after match data is wired.",
-            )
+            _build_match_summary_slot()
+            _build_progression_slot()
 
         with Grid(columns={"default": 1, "lg": 2}, gap=6):
             _build_trace_panel()
@@ -112,6 +112,14 @@ def build_dashboard() -> PrefabApp:
             "error": None,
             **{slot_key: None for slot_key in DASHBOARD_SLOT_KEYS},
         },
+        on_mount=Fetch.get(
+            "/api/matches",
+            on_success=[
+                SetState("matches", RESULT),
+                SetState("error", ""),
+            ],
+            on_error=SetState("error", "Unable to load curated matches."),
+        ),
     )
 
 
@@ -120,7 +128,7 @@ def _build_header() -> None:
         with Column(gap=2):
             with Row(gap=3, align="center"):
                 H1("WicketWise")
-                Badge("Phase 1 shell", variant="secondary")
+                Badge("Phase 2 match library", variant="secondary")
             Lead("The AI does not merely answer. It investigates.")
         Badge("Idle", variant="info")
 
@@ -129,22 +137,113 @@ def _build_match_controls() -> None:
     with Card():
         with CardHeader():
             CardTitle("Match Investigation")
-            CardDescription("Select a match and start the analysis once data is available.")
+            CardDescription("Select a curated match, load context, then start the analysis.")
         with CardContent():
             with Row(gap=3, align="end"):
                 with Column(gap=2, css_class="grow"):
                     Text("Match Selector")
                     with Select(
-                        placeholder="Curated T20 matches load in Phase 2",
+                        placeholder="Select a curated T20 match",
                         name="selected_match_id",
-                        disabled=True,
+                        on_change=[
+                            SetState("selected_match", ""),
+                            SetState("error", ""),
+                        ],
                     ):
-                        SelectOption(
-                            value="phase-2-placeholder",
-                            label="Match library not connected yet",
-                            disabled=True,
-                        )
+                        with ForEach("matches") as match:
+                            SelectOption(
+                                value=match["match_id"],
+                                label=(
+                                    f"{match['team_1']} vs {match['team_2']}"
+                                    f" - {match['date']}"
+                                ),
+                            )
+                Button(
+                    "Load Match",
+                    icon="download",
+                    variant="secondary",
+                    disabled=Rx("!selected_match_id"),
+                    on_click=Fetch.get(
+                        "/api/match-data/{{ selected_match_id }}",
+                        on_success=[
+                            SetState("selected_match", RESULT),
+                            SetState("error", ""),
+                        ],
+                        on_error=[
+                            SetState("selected_match", ""),
+                            SetState("error", "Unable to load selected match."),
+                        ],
+                    ),
+                )
                 Button("Analyze", icon="play", disabled=True)
+
+
+def _build_match_summary_slot() -> None:
+    with Card():
+        with CardHeader():
+            H3("Match Summary")
+        with CardContent():
+            with Slot("match_summary_slot"):
+                with If("selected_match"):
+                    with Column(gap=4):
+                        with Row(gap=3, align="center"):
+                            Lead(
+                                "{{ selected_match.summary.team_1 }} vs "
+                                "{{ selected_match.summary.team_2 }}"
+                            )
+                            Badge("{{ selected_match.summary.winning_margin }}", variant="success")
+                        with Grid(columns={"default": 1, "md": 2}, gap=3):
+                            _build_summary_field("Winner", "{{ selected_match.summary.winner }}")
+                            _build_summary_field("Loser", "{{ selected_match.summary.loser }}")
+                            _build_summary_field("Venue", "{{ selected_match.summary.venue }}")
+                            _build_summary_field("Date", "{{ selected_match.summary.date }}")
+                            _build_summary_field("Toss", "{{ selected_match.summary.toss }}")
+                            _build_summary_field(
+                                "Player of the Match",
+                                "{{ selected_match.summary.player_of_match || 'Not recorded' }}",
+                            )
+                        with Row(gap=3):
+                            Badge(
+                                "{{ selected_match.summary.innings_1_total }}",
+                                variant="outline",
+                            )
+                            Badge(
+                                "{{ selected_match.summary.innings_2_total }}",
+                                variant="outline",
+                            )
+                with Else():
+                    Muted("Select and load a curated T20 match to see summary context.")
+
+
+def _build_progression_slot() -> None:
+    with Card():
+        with CardHeader():
+            H3("Innings Progression")
+            CardDescription("Over-by-over runs, wickets, and run rate.")
+        with CardContent():
+            with Slot("progression_slot"):
+                with If("selected_match"):
+                    DataTable(
+                        columns=[
+                            DataTableColumn(key="innings_number", header="Innings"),
+                            DataTableColumn(key="over", header="Over"),
+                            DataTableColumn(key="runs", header="Runs"),
+                            DataTableColumn(key="cumulative", header="Total"),
+                            DataTableColumn(key="wickets", header="Wickets"),
+                            DataTableColumn(key="run_rate", header="Run Rate"),
+                        ],
+                        rows=Rx("selected_match.progression"),
+                        paginated=True,
+                        pageSize=10,
+                    )
+                with Else():
+                    Muted("Load a match to see basic progression data.")
+
+
+def _build_summary_field(label: str, value: str) -> None:
+    with Column(gap=1):
+        Muted(label)
+        Text(value)
 
 
 def _build_trace_panel() -> None:
