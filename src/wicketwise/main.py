@@ -14,7 +14,7 @@ from wicketwise.analysis.state import AnalysisStore, analysis_store
 from wicketwise.config import Settings, get_settings
 from wicketwise.dashboard.app import build_dashboard
 from wicketwise.data.repository import BigQueryMatchRepository, get_match_repository
-from wicketwise.data.schemas import MatchDataResponse, MatchLibraryRow
+from wicketwise.data.schemas import InningsProgressionRow, MatchDataResponse, MatchLibraryRow
 from wicketwise.tools.cricket import build_evidence_preview
 
 app = FastAPI(title="WicketWise")
@@ -40,11 +40,22 @@ def get_match_data(match_id: str, repository: MatchRepositoryDep) -> MatchDataRe
     if summary is None:
         raise HTTPException(status_code=404, detail="Match not found.")
 
+    progression = repository.get_match_progression(match_id)
     return MatchDataResponse(
         summary=summary,
-        progression=repository.get_match_progression(match_id),
+        progression=progression,
+        progression_chart=build_progression_chart(progression),
         evidence_preview=build_evidence_preview(match_id, repository),
     )
+
+
+def build_progression_chart(progression: list[InningsProgressionRow]) -> list[dict[str, object]]:
+    """Convert innings progression into chart-ready cumulative rows."""
+    by_over: dict[int, dict[str, object]] = {}
+    for row in progression:
+        chart_row = by_over.setdefault(row.over, {"over": row.over})
+        chart_row[f"innings_{row.innings_number}"] = row.cumulative
+    return [by_over[over] for over in sorted(by_over)]
 
 
 def get_analysis_runner(settings: SettingsDep) -> AnalysisRunner:

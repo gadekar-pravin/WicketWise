@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import date
 
 from fastapi.testclient import TestClient
@@ -39,7 +40,7 @@ class FakeRepository:
     def list_matches(self) -> list[MatchLibraryRow]:
         return [
             MatchLibraryRow(
-                match_id="t20-001",
+                match_id=match_id,
                 team_1="India",
                 team_2="Australia",
                 date=date(2024, 6, 24),
@@ -54,13 +55,14 @@ class FakeRepository:
                 storyline_tags=["powerplay"],
                 description="India defended after a fast start.",
             )
+            for match_id in ["t20-001", "t20-002", "t20-003"]
         ]
 
     def get_match_summary(self, match_id: str) -> MatchSummary | None:
-        if match_id != "t20-001":
+        if match_id == "missing":
             return None
         return MatchSummary(
-            match_id="t20-001",
+            match_id=match_id,
             team_1="India",
             team_2="Australia",
             winner="India",
@@ -84,7 +86,16 @@ class FakeRepository:
                 cumulative=12,
                 wickets=0,
                 run_rate=12.0,
-            )
+            ),
+            InningsProgressionRow(
+                match_id=match_id,
+                innings_number=2,
+                over=1,
+                runs=8,
+                cumulative=8,
+                wickets=1,
+                run_rate=8.0,
+            ),
         ]
 
     def get_phase_performance(
@@ -201,6 +212,7 @@ def test_api_match_data_returns_summary_and_progression():
     payload = response.json()
     assert payload["summary"]["winner"] == "India"
     assert payload["progression"][0]["cumulative"] == 12
+    assert payload["progression_chart"] == [{"over": 1, "innings_1": 12, "innings_2": 8}]
     assert payload["evidence_preview"]["match_id"] == "t20-001"
     assert payload["evidence_preview"]["innings"][0]["phase_performance"]["available"] is True
     assert payload["evidence_preview"]["pivot_candidates"]["rows"][0]["pivot_id"] == "PV-001"
@@ -281,6 +293,54 @@ def test_api_status_returns_completed_slot_payloads():
     assert payload["evidence_slot"]["type"] == "Column"
     assert payload["hypotheses_slot"]["type"] == "Column"
     assert payload["verdict_slot"]["type"] == "Column"
+    rendered = json.dumps(payload)
+    assert "Claim" in rendered
+    assert "Evidence:" in rendered
+    assert "Verification" in rendered
+
+
+def test_api_status_returns_failed_slot_payloads():
+    analysis_store.clear()
+    state = analysis_store.create(match_id="t20-001", losing_team="Australia")
+    state.status = "failed"
+    state.error = "Synthetic analysis failure."
+    analysis_store.save(state)
+    client = TestClient(app)
+
+    try:
+        response = client.get(f"/api/status/{state.analysis_id}")
+    finally:
+        analysis_store.clear()
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "failed"
+    assert payload["error"] == "Synthetic analysis failure."
+    assert "Synthetic analysis failure." in json.dumps(payload["trace_slot"])
+
+
+def test_api_mock_end_to_end_handles_three_curated_matches():
+    analysis_store.clear()
+    app.dependency_overrides[get_match_repository] = lambda: FakeRepository()
+    app.dependency_overrides[get_analysis_runner] = lambda: run_mock_analysis
+    client = TestClient(app)
+
+    try:
+        for match_id in ["t20-001", "t20-002", "t20-003"]:
+            start_response = client.post("/api/analyze", json={"match_id": match_id})
+            assert start_response.status_code == 200
+
+            analysis_id = start_response.json()["analysis_id"]
+            status_response = client.get(f"/api/status/{analysis_id}")
+
+            assert status_response.status_code == 200
+            payload = status_response.json()
+            assert payload["status"] == "complete"
+            assert payload["verdict_slot"]["type"] == "Column"
+            assert payload["self_check_slot"]["type"] == "Column"
+    finally:
+        app.dependency_overrides.clear()
+        analysis_store.clear()
 
 
 def test_api_analyze_uses_injected_live_runner():

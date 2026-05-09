@@ -41,15 +41,17 @@ def test_build_dashboard_returns_prefab_app():
     assert result.title == "WicketWise"
 
 
-def test_build_dashboard_contains_phase_2_shell_markers():
+def test_build_dashboard_contains_phase_6_shell_markers():
     tree = build_dashboard().to_json()
     tree_str = json.dumps(tree)
 
     assert "WicketWise" in tree_str
     assert "Match Selector" in tree_str
     assert "Reasoning Trace" in tree_str
-    assert "Phase 4 mock agent" in tree_str
+    assert "Phase 6 dashboard" in tree_str
     assert "The AI does not merely answer. It investigates." in tree_str
+    assert "Analysis running" in tree_str
+    assert "Analysis complete" in tree_str
 
 
 def test_build_dashboard_contains_core_slots():
@@ -112,7 +114,7 @@ def test_build_dashboard_analyze_button_posts_selected_match():
     assert analyze_button["onClick"]["body"] == {"match_id": "{{ selected_match_id }}"}
 
 
-def test_build_dashboard_polling_updates_phase_4_slots():
+def test_build_dashboard_polling_updates_phase_6_slots():
     tree = build_dashboard().to_json()
     intervals = find_actions(tree, "setInterval")
     poller = intervals[0]
@@ -140,7 +142,31 @@ def test_build_dashboard_contains_phase_3_tool_preview_regions():
     tree = build_dashboard().to_json()
     tree_str = json.dumps(tree)
 
-    assert "Evidence Preview" in tree_str
+    assert "Evidence Ledger" in tree_str
     assert "Phase Performance" in tree_str
     assert "Bowling Matchups" in tree_str
     assert "selected_match.evidence_preview.pivot_candidates.rows" in tree_str
+
+
+def test_build_dashboard_contains_phase_6_visual_components():
+    tree = build_dashboard().to_json()
+    tree_str = json.dumps(tree)
+
+    line_charts = find_components(tree, "LineChart")
+    metrics = find_components(tree, "Metric")
+    alerts = find_components(tree, "Alert")
+    loaders = find_components(tree, "Loader")
+
+    assert line_charts[0]["data"] == "{{ selected_match.progression_chart }}"
+    assert line_charts[0]["series"][0]["dataKey"] == "innings_1"
+    assert line_charts[0]["series"][1]["dataKey"] == "innings_2"
+    assert {metric["label"] for metric in metrics} >= {
+        "Winner",
+        "Losing Side",
+        "Innings 1",
+        "Innings 2",
+    }
+    assert {alert["variant"] for alert in alerts} >= {"info", "destructive", "success"}
+    assert loaders[0]["variant"] == "dots"
+    assert "Final Verdict" in tree_str
+    assert "Self Check" in tree_str

@@ -166,4 +166,5 @@ class MatchDataResponse(BaseModel):
 
     summary: MatchSummary
     progression: list[InningsProgressionRow]
+    progression_chart: list[dict[str, Any]] = Field(default_factory=list)
     evidence_preview: dict[str, Any] | None = None

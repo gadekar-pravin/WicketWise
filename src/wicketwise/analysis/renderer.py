@@ -5,6 +5,9 @@ from typing import Any
 from prefab_ui.components import (
     H2,
     H3,
+    Alert,
+    AlertDescription,
+    AlertTitle,
     Badge,
     Card,
     CardContent,
@@ -51,13 +54,14 @@ def render_status_slots(state: AnalysisState) -> dict[str, Any]:
 
 def _component_tree(render: Any, state: AnalysisState) -> dict[str, Any]:
     component = render(state)
-    return component.model_dump(mode="json", by_alias=True, exclude_none=True)
+    return component.to_json()
 
 
 def _render_trace(state: AnalysisState) -> Column:
     with Column(gap=3) as root:
+        _render_failure_notice(state)
         if not state.trace_events:
-            Muted("Analysis trace will appear once the mock agent starts.")
+            Muted("Analysis trace will appear once the investigation starts.")
         for event in state.trace_events:
             with Row(gap=3, align="start"):
                 Badge(event.phase, variant=_phase_variant(event.phase))
@@ -80,11 +84,13 @@ def _render_trace(state: AnalysisState) -> Column:
 
 def _render_evidence(state: AnalysisState) -> Column:
     with Column(gap=3) as root:
+        _render_failure_notice(state)
         if state.evidence_ledger:
             DataTable(
                 columns=[
                     DataTableColumn(key="evidence_id", header="ID"),
                     DataTableColumn(key="source_tool", header="Source"),
+                    DataTableColumn(key="claim", header="Claim"),
                     DataTableColumn(key="hypothesis", header="Hypothesis"),
                     DataTableColumn(key="data_summary", header="Data Summary"),
                     DataTableColumn(key="confidence", header="Confidence"),
@@ -101,6 +107,7 @@ def _render_evidence(state: AnalysisState) -> Column:
 
 def _render_hypotheses(state: AnalysisState) -> Column:
     with Column(gap=3) as root:
+        _render_failure_notice(state)
         if not state.hypotheses:
             Muted("Hypothesis judgments will appear after evidence collection.")
         for hypothesis in state.hypotheses:
@@ -118,6 +125,7 @@ def _render_hypotheses(state: AnalysisState) -> Column:
 
 def _render_pivots(state: AnalysisState) -> Column:
     with Column(gap=3) as root:
+        _render_failure_notice(state)
         if not state.pivot_moments:
             Muted("Pivot cards will appear when precomputed moments are available.")
         for pivot in state.pivot_moments:
@@ -136,6 +144,7 @@ def _render_pivots(state: AnalysisState) -> Column:
 
 def _render_counterfactuals(state: AnalysisState) -> Column:
     with Column(gap=3) as root:
+        _render_failure_notice(state)
         if not state.counterfactuals:
             Muted("Counterfactual estimates will appear after pivot analysis.")
         for counterfactual in state.counterfactuals:
@@ -153,6 +162,7 @@ def _render_counterfactuals(state: AnalysisState) -> Column:
 
 def _render_attribution(state: AnalysisState) -> Column:
     with Column(gap=3) as root:
+        _render_failure_notice(state)
         if state.factor_attribution is None:
             Muted("Supported factors will be attributed after judgments complete.")
         else:
@@ -169,6 +179,7 @@ def _render_attribution(state: AnalysisState) -> Column:
 
 def _render_verdict(state: AnalysisState) -> Column:
     with Column(gap=3) as root:
+        _render_failure_notice(state)
         if state.final_verdict is None:
             Muted("The cited final verdict will appear when analysis completes.")
         else:
@@ -186,12 +197,16 @@ def _render_verdict(state: AnalysisState) -> Column:
 
 def _render_self_check(state: AnalysisState) -> Column:
     with Column(gap=3) as root:
+        _render_failure_notice(state)
         if state.self_check is None:
             Muted("Self-check results will appear after the verdict.")
         else:
             with Row(gap=2, align="center"):
                 H3("Verification")
-                Badge("pass" if state.self_check.all_passed else "issues", variant="success")
+                Badge(
+                    "pass" if state.self_check.all_passed else "issues",
+                    variant="success" if state.self_check.all_passed else "warning",
+                )
             for check in state.self_check.checks:
                 with Row(gap=3, align="start"):
                     Badge(check.status, variant=_check_variant(check.status))
@@ -199,6 +214,14 @@ def _render_self_check(state: AnalysisState) -> Column:
                         Text(check.name)
                         Muted(check.detail)
     return root
+
+
+def _render_failure_notice(state: AnalysisState) -> None:
+    if state.status != "failed":
+        return
+    with Alert(variant="destructive", icon="triangle-alert"):
+        AlertTitle("Analysis failed")
+        AlertDescription(state.error or "The investigation could not complete.")
 
 
 def _phase_variant(phase: str) -> str:

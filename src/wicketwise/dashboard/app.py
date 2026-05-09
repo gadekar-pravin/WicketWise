@@ -7,6 +7,9 @@ from prefab_ui.components import (
     H2,
     H3,
     RESULT,
+    Alert,
+    AlertDescription,
+    AlertTitle,
     Badge,
     Button,
     Card,
@@ -22,15 +25,19 @@ from prefab_ui.components import (
     Grid,
     If,
     Lead,
+    Loader,
+    Metric,
     Muted,
     P,
     Row,
     Rx,
     Select,
     SelectOption,
+    Separator,
     Slot,
     Text,
 )
+from prefab_ui.components.charts import ChartSeries, LineChart
 
 DASHBOARD_SLOT_KEYS = (
     "match_summary_slot",
@@ -47,10 +54,11 @@ DASHBOARD_SLOT_KEYS = (
 
 
 def build_dashboard() -> PrefabApp:
-    """Build the WicketWise dashboard with Phase 2 match-library wiring."""
+    """Build the WicketWise dashboard with Phase 6 demo-ready polish."""
     with Column(gap=6, css_class="min-h-screen p-6") as view:
         _build_header()
         _build_match_controls()
+        _build_status_panel()
 
         with Grid(columns={"default": 1, "lg": 2}, gap=6):
             _build_match_summary_slot()
@@ -63,7 +71,7 @@ def build_dashboard() -> PrefabApp:
                 _build_slot_card(
                     "Hypotheses",
                     "hypotheses_slot",
-                    "Agent-generated candidate causes will appear here.",
+                    "Candidate causes and evidence-backed judgments will appear here.",
                 )
                 _build_evidence_preview_slot()
                 _build_slot_card(
@@ -120,9 +128,11 @@ def _build_header() -> None:
         with Column(gap=2):
             with Row(gap=3, align="center"):
                 H1("WicketWise")
-                Badge("Phase 4 mock agent", variant="secondary")
+                Badge("Phase 6 dashboard", variant="secondary")
             Lead("The AI does not merely answer. It investigates.")
-        Badge("{{ analysis_status }}", variant="info")
+        with Row(gap=2, align="center"):
+            Badge("Prefab UI", variant="outline")
+            Badge("{{ analysis_status }}", variant="info")
 
 
 def _build_match_controls() -> None:
@@ -199,6 +209,31 @@ def _build_match_controls() -> None:
                 )
 
 
+def _build_status_panel() -> None:
+    with Column(gap=3):
+        with If("analysis_status == 'idle'"):
+            with Alert(variant="info", icon="circle"):
+                AlertTitle("Idle")
+                AlertDescription("Load a curated match, then start an investigation.")
+        with If("analysis_status == 'running'"):
+            with Alert(variant="info", icon="loader"):
+                with Row(gap=3, align="center"):
+                    Loader(variant="dots", size="sm")
+                    with Column(gap=1):
+                        AlertTitle("Analysis running")
+                        AlertDescription(
+                            "Polling for reasoning trace, evidence, verdict, and self-check."
+                        )
+        with If("analysis_status == 'failed'"):
+            with Alert(variant="destructive", icon="triangle-alert"):
+                AlertTitle("Analysis failed")
+                AlertDescription("{{ error || 'The investigation could not complete.' }}")
+        with If("analysis_status == 'complete'"):
+            with Alert(variant="success", icon="check-circle"):
+                AlertTitle("Analysis complete")
+                AlertDescription("Review the cited verdict and self-check panels below.")
+
+
 def _clear_slot_actions() -> list[SetState]:
     return [SetState(slot_key, "") for slot_key in DASHBOARD_SLOT_KEYS]
 
@@ -237,6 +272,7 @@ def _build_match_summary_slot() -> None:
     with Card():
         with CardHeader():
             H3("Match Summary")
+            CardDescription("Result, innings context, venue, toss, and player signal.")
         with CardContent():
             with Slot("match_summary_slot"):
                 with If("selected_match"):
@@ -248,23 +284,34 @@ def _build_match_summary_slot() -> None:
                             )
                             Badge("{{ selected_match.summary.winning_margin }}", variant="success")
                         with Grid(columns={"default": 1, "md": 2}, gap=3):
-                            _build_summary_field("Winner", "{{ selected_match.summary.winner }}")
-                            _build_summary_field("Loser", "{{ selected_match.summary.loser }}")
+                            Metric(
+                                label="Winner",
+                                value="{{ selected_match.summary.winner }}",
+                                description="{{ selected_match.summary.winning_margin }}",
+                            )
+                            Metric(
+                                label="Losing Side",
+                                value="{{ selected_match.summary.loser }}",
+                                description="Investigation target",
+                            )
+                            Metric(
+                                label="Innings 1",
+                                value="{{ selected_match.summary.innings_1_total }}",
+                                description="{{ selected_match.summary.team_1 }}",
+                            )
+                            Metric(
+                                label="Innings 2",
+                                value="{{ selected_match.summary.innings_2_total }}",
+                                description="{{ selected_match.summary.team_2 }}",
+                            )
+                        Separator(spacing=2)
+                        with Grid(columns={"default": 1, "md": 2}, gap=3):
                             _build_summary_field("Venue", "{{ selected_match.summary.venue }}")
                             _build_summary_field("Date", "{{ selected_match.summary.date }}")
                             _build_summary_field("Toss", "{{ selected_match.summary.toss }}")
                             _build_summary_field(
                                 "Player of the Match",
                                 "{{ selected_match.summary.player_of_match || 'Not recorded' }}",
-                            )
-                        with Row(gap=3):
-                            Badge(
-                                "{{ selected_match.summary.innings_1_total }}",
-                                variant="outline",
-                            )
-                            Badge(
-                                "{{ selected_match.summary.innings_2_total }}",
-                                variant="outline",
                             )
                 with Else():
                     Muted("Select and load a curated T20 match to see summary context.")
@@ -274,23 +321,42 @@ def _build_progression_slot() -> None:
     with Card():
         with CardHeader():
             H3("Innings Progression")
-            CardDescription("Over-by-over runs, wickets, and run rate.")
+            CardDescription("Cumulative scoreline first, with ball-by-ball context underneath.")
         with CardContent():
             with Slot("progression_slot"):
                 with If("selected_match"):
-                    DataTable(
-                        columns=[
-                            DataTableColumn(key="innings_number", header="Innings"),
-                            DataTableColumn(key="over", header="Over"),
-                            DataTableColumn(key="runs", header="Runs"),
-                            DataTableColumn(key="cumulative", header="Total"),
-                            DataTableColumn(key="wickets", header="Wickets"),
-                            DataTableColumn(key="run_rate", header="Run Rate"),
-                        ],
-                        rows=Rx("selected_match.progression"),
-                        paginated=True,
-                        pageSize=10,
-                    )
+                    with Column(gap=4):
+                        LineChart(
+                            data=Rx("selected_match.progression_chart"),
+                            series=[
+                                ChartSeries(
+                                    dataKey="innings_1",
+                                    label="Innings 1",
+                                    color="#2563eb",
+                                ),
+                                ChartSeries(
+                                    dataKey="innings_2",
+                                    label="Innings 2",
+                                    color="#16a34a",
+                                ),
+                            ],
+                            xAxis="over",
+                            height=260,
+                            showDots=True,
+                        )
+                        DataTable(
+                            columns=[
+                                DataTableColumn(key="innings_number", header="Innings"),
+                                DataTableColumn(key="over", header="Over"),
+                                DataTableColumn(key="runs", header="Runs"),
+                                DataTableColumn(key="cumulative", header="Total"),
+                                DataTableColumn(key="wickets", header="Wickets"),
+                                DataTableColumn(key="run_rate", header="Run Rate"),
+                            ],
+                            rows=Rx("selected_match.progression"),
+                            paginated=True,
+                            pageSize=10,
+                        )
                 with Else():
                     Muted("Load a match to see basic progression data.")
 
@@ -305,7 +371,7 @@ def _build_trace_panel() -> None:
     with Card():
         with CardHeader():
             CardTitle("Reasoning Trace")
-            CardDescription("Auditable summaries will show the investigation path.")
+            CardDescription("Auditable phase summaries show how the conclusion was reached.")
         with CardContent():
             with Slot("trace_slot"):
                 with Column(gap=3):
@@ -338,8 +404,8 @@ def _build_slot_card(title: str, slot_name: str, fallback: str) -> None:
 def _build_evidence_preview_slot() -> None:
     with Card():
         with CardHeader():
-            H3("Evidence Preview")
-            CardDescription("Raw deterministic tool outputs for phase and matchup evidence.")
+            H3("Evidence Ledger")
+            CardDescription("Normalized evidence after analysis, with tool previews before it.")
         with CardContent():
             with Slot("evidence_slot"):
                 with If("selected_match.evidence_preview"):
