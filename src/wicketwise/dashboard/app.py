@@ -221,8 +221,10 @@ def _build_match_controls(matches: list[MatchLibraryRow]) -> None:
                     "Load Match",
                     icon="download",
                     variant="secondary",
-                    disabled=Rx("!selected_match_id"),
-                    on_click=Fetch.get(
+                    disabled=Rx("match_loading || !selected_match_id"),
+                    on_click=[
+                        SetState("match_loading", "true"),
+                        Fetch.get(
                         "/api/match-data/{{ selected_match_id }}",
                         on_success=[
                             SetState("match_loading", ""),
@@ -241,6 +243,7 @@ def _build_match_controls(matches: list[MatchLibraryRow]) -> None:
                             *_clear_slot_actions(),
                         ],
                     ),
+                    ],
                 )
                 Button(
                     "Analyze",

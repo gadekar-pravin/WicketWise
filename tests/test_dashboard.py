@@ -142,10 +142,13 @@ def test_build_dashboard_load_button_fetches_selected_match_data():
     buttons = find_components(tree, "Button")
     load_button = next(button for button in buttons if button["label"] == "Load Match")
 
-    assert load_button["disabled"] == "{{ !selected_match_id }}"
+    assert load_button["disabled"] == "{{ match_loading || !selected_match_id }}"
     on_click = load_button["onClick"]
-    assert on_click["action"] == "fetch"
-    assert on_click["url"] == "/api/match-data/{{ selected_match_id }}"
+    assert isinstance(on_click, list)
+    assert on_click[0]["action"] == "setState"
+    assert on_click[0]["key"] == "match_loading"
+    assert on_click[1]["action"] == "fetch"
+    assert on_click[1]["url"] == "/api/match-data/{{ selected_match_id }}"
 
 
 def test_build_dashboard_analyze_button_posts_selected_match():
