@@ -99,7 +99,7 @@ BigQuery is required in all modes for match data and charts. The Gemini agent ca
 All tests run fully offline — no BigQuery or Gemini credentials needed.
 
 ```bash
-# Run the test suite (48 tests)
+# Run the test suite (55 tests)
 uv run pytest
 
 # Lint
@@ -143,6 +143,8 @@ WicketWise/
 |       |   +-- renderer.py      # Slot renderers for dashboard
 |       +-- dashboard/
 |       |   +-- app.py           # PrefabApp with charts, metrics, status
+|       |   +-- page.py          # Custom HTML page with footer nav bar
+|       |   +-- theme.py         # Editorial investigation dossier theme
 |       +-- data/
 |       |   +-- bigquery_client.py
 |       |   +-- repository.py   # BigQueryMatchRepository
