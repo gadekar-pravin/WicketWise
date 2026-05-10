@@ -87,7 +87,7 @@ def test_build_dashboard_contains_editorial_shell_markers():
     assert "Match Selector" in tree_str
     assert "Match Summary & Innings Progression" in tree_str
     assert "Reasoning Trace" in tree_str
-    assert "Phase 6 / Investigative analysis" in tree_str
+    assert "Investigative analysis" in tree_str
     assert "Final Verdict & Self-Check" in tree_str
     assert "Self-Check Verification" in tree_str
     assert "The AI does not merely answer. It investigates." in tree_str

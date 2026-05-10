@@ -172,7 +172,7 @@ def _build_masthead() -> None:
             Text("WW", css_class="ww-mark")
             H1("WicketWise")
         with Div(css_class="ww-masthead-meta"):
-            Text("Phase 6 / Investigative analysis", css_class="ww-kicker")
+            Text("Investigative analysis", css_class="ww-kicker")
             Text("The AI does not merely answer. It investigates.", css_class="ww-tagline")
         with Div(css_class="ww-status-stack"):
             with Row(gap=2, align="center"):

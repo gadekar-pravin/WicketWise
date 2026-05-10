@@ -325,19 +325,29 @@ h1, h2, h3, h4 {
   background: rgba(245,240,227,.68);
   border-radius: 4px;
 }
-.ww-team-block { padding: 16px; }
-.ww-meta { padding: 12px 14px; }
+.ww-team-block {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ww-meta {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
 .ww-team-name,
 .ww-meta-value {
   font-family: var(--ww-serif);
-  font-size: 26px;
-  line-height: 1.05;
+  font-size: 17px;
+  line-height: 1.15;
   color: var(--ww-ink);
 }
 .ww-score {
   font-family: var(--ww-serif);
-  font-size: 34px;
-  line-height: 1;
+  font-size: 22px;
+  line-height: 1.1;
 }
 .ww-trace-row {
   display: grid;
