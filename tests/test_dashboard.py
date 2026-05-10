@@ -84,7 +84,7 @@ def test_build_dashboard_contains_phase_6_shell_markers():
     assert "WicketWise" in tree_str
     assert "Match Selector" in tree_str
     assert "Reasoning Trace" in tree_str
-    assert "Phase 6 dashboard" in tree_str
+    assert "Phase 6" in tree_str
     assert "The AI does not merely answer. It investigates." in tree_str
     assert "Analysis running" in tree_str
     assert "Analysis complete" in tree_str
@@ -104,6 +104,7 @@ def test_build_dashboard_initial_state_matches_phase_2_contract():
 
     assert state["selected_match_id"] == ""
     assert state["selected_match"] is None
+    assert state["match_loading"] == ""
     assert state["analysis_status"] == "idle"
     for slot_key in DASHBOARD_SLOT_KEYS:
         assert state[slot_key] is None
@@ -136,8 +137,14 @@ def test_build_dashboard_load_button_fetches_selected_match_data():
     buttons = find_components(tree, "Button")
     load_button = next(button for button in buttons if button["label"] == "Load Match")
 
-    assert load_button["disabled"] == "{{ !selected_match_id }}"
-    assert load_button["onClick"]["url"] == "/api/match-data/{{ selected_match_id }}"
+    assert load_button["disabled"] == "{{ match_loading || !selected_match_id }}"
+    on_click = load_button["onClick"]
+    assert isinstance(on_click, list)
+    assert on_click[0]["action"] == "setState"
+    assert on_click[0]["key"] == "match_loading"
+    assert on_click[0]["value"] == "true"
+    fetch = on_click[1]
+    assert fetch["url"] == "/api/match-data/{{ selected_match_id }}"
 
 
 def test_build_dashboard_analyze_button_posts_selected_match():
@@ -145,7 +152,8 @@ def test_build_dashboard_analyze_button_posts_selected_match():
     buttons = find_components(tree, "Button")
     analyze_button = next(button for button in buttons if button["label"] == "Analyze")
 
-    assert analyze_button["disabled"] == "{{ !selected_match || analysis_status == 'running' }}"
+    expected = "{{ match_loading || !selected_match || analysis_status == 'running' }}"
+    assert analyze_button["disabled"] == expected
     # onClick is a list [Fetch.post(...), SetInterval(...)]
     on_click = analyze_button["onClick"]
     fetch_action = on_click[0] if isinstance(on_click, list) else on_click

@@ -41,6 +41,8 @@ from prefab_ui.components import (
 )
 from prefab_ui.components.charts import ChartSeries, LineChart
 
+from wicketwise.dashboard.theme import WICKETWISE_THEME
+
 if TYPE_CHECKING:
     from wicketwise.data.schemas import MatchLibraryRow
 
@@ -61,20 +63,23 @@ DASHBOARD_SLOT_KEYS = (
 
 def build_dashboard(matches: list[MatchLibraryRow] | None = None) -> PrefabApp:
     """Build the WicketWise dashboard with Phase 6 demo-ready polish."""
-    with Column(gap=6, css_class="min-h-screen p-6") as view:
+    with Column(gap=6, css_class="min-h-screen p-6 lg:p-10") as view:
         _build_header()
         _build_match_controls(matches or [])
         _build_status_panel()
 
-        with Grid(columns={"default": 1, "lg": 2}, gap=6):
+        _section_label("01", "Match Context")
+        with Grid(columns={"default": 1, "lg": 2}, gap=8):
             _build_match_summary_slot()
             _build_progression_slot()
 
-        with Grid(columns={"default": 1, "lg": 2}, gap=6):
+        _section_label("02", "Reasoning")
+        with Grid(columns={"default": 1, "lg": 2}, gap=8):
             _build_trace_panel()
             _build_interaction_log_panel()
 
-        with Grid(columns={"default": 1, "lg": 2}, gap=6):
+        _section_label("03", "Evidence & Hypotheses")
+        with Grid(columns={"default": 1, "lg": 2}, gap=8):
             with Column(gap=6):
                 _build_slot_card(
                     "Hypotheses",
@@ -88,7 +93,8 @@ def build_dashboard(matches: list[MatchLibraryRow] | None = None) -> PrefabApp:
                     "Supported factors will be ranked here.",
                 )
 
-        with Grid(columns={"default": 1, "lg": 2}, gap=6):
+        _section_label("04", "Pivots & Counterfactuals")
+        with Grid(columns={"default": 1, "lg": 2}, gap=8):
             _build_pivot_preview_slot()
             _build_slot_card(
                 "Counterfactuals",
@@ -96,7 +102,8 @@ def build_dashboard(matches: list[MatchLibraryRow] | None = None) -> PrefabApp:
                 "Bounded estimate cards will appear here.",
             )
 
-        with Grid(columns={"default": 1, "lg": 2}, gap=6):
+        _section_label("05", "Verdict & Verification")
+        with Grid(columns={"default": 1, "lg": 2}, gap=8):
             _build_slot_card(
                 "Final Verdict",
                 "verdict_slot",
@@ -111,9 +118,11 @@ def build_dashboard(matches: list[MatchLibraryRow] | None = None) -> PrefabApp:
     return PrefabApp(
         title="WicketWise",
         view=view,
+        theme=WICKETWISE_THEME,
         state={
             "selected_match_id": "",
             "selected_match": None,
+            "match_loading": "",
             "analysis_id": "",
             "analysis_status": "idle",
             "error": None,
@@ -122,16 +131,26 @@ def build_dashboard(matches: list[MatchLibraryRow] | None = None) -> PrefabApp:
     )
 
 
+def _section_label(number: str, title: str) -> None:
+    Text(
+        f"\u00a7 {number}  {title}",
+        css_class="text-xs uppercase tracking-[.14em] text-[#8b8472] mt-4",
+    )
+
+
 def _build_header() -> None:
     with Row(gap=3, align="center", css_class="justify-between"):
         with Column(gap=2):
             with Row(gap=3, align="center"):
-                H1("WicketWise")
-                Badge("Phase 6 dashboard", variant="secondary")
-            Lead("The AI does not merely answer. It investigates.")
+                H1("WicketWise", css_class="text-4xl tracking-tight")
+                Badge("Phase 6", variant="outline")
+            Lead(
+                "The AI does not merely answer. It investigates.",
+                css_class="text-sm tracking-wide",
+            )
         with Row(gap=2, align="center"):
             Badge("Prefab UI", variant="outline")
-            Badge("{{ analysis_status }}", variant="info")
+            Badge("{{ analysis_status }}", variant="default")
 
 
 def _build_match_controls(matches: list[MatchLibraryRow]) -> None:
@@ -164,29 +183,36 @@ def _build_match_controls(matches: list[MatchLibraryRow]) -> None:
                     "Load Match",
                     icon="download",
                     variant="secondary",
-                    disabled=Rx("!selected_match_id"),
-                    on_click=Fetch.get(
-                        "/api/match-data/{{ selected_match_id }}",
-                        on_success=[
-                            SetState("selected_match", RESULT),
-                            SetState("analysis_id", ""),
-                            SetState("analysis_status", "idle"),
-                            SetState("error", ""),
-                            *_clear_slot_actions(),
-                        ],
-                        on_error=[
-                            SetState("selected_match", ""),
-                            SetState("analysis_id", ""),
-                            SetState("analysis_status", "failed"),
-                            SetState("error", "Unable to load selected match."),
-                            *_clear_slot_actions(),
-                        ],
-                    ),
+                    disabled=Rx("match_loading || !selected_match_id"),
+                    on_click=[
+                        SetState("match_loading", "true"),
+                        Fetch.get(
+                            "/api/match-data/{{ selected_match_id }}",
+                            on_success=[
+                                SetState("match_loading", ""),
+                                SetState("selected_match", RESULT),
+                                SetState("analysis_id", ""),
+                                SetState("analysis_status", "idle"),
+                                SetState("error", ""),
+                                *_clear_slot_actions(),
+                            ],
+                            on_error=[
+                                SetState("match_loading", ""),
+                                SetState("selected_match", ""),
+                                SetState("analysis_id", ""),
+                                SetState("analysis_status", "failed"),
+                                SetState("error", "Unable to load selected match."),
+                                *_clear_slot_actions(),
+                            ],
+                        ),
+                    ],
                 )
                 Button(
                     "Analyze",
                     icon="play",
-                    disabled=Rx("!selected_match || analysis_status == 'running'"),
+                    disabled=Rx(
+                        "match_loading || !selected_match || analysis_status == 'running'"
+                    ),
                     on_click=[
                         Fetch.post(
                             "/api/analyze",
@@ -211,6 +237,15 @@ def _build_match_controls(matches: list[MatchLibraryRow]) -> None:
 
 def _build_status_panel() -> None:
     with Column(gap=3):
+        with If("match_loading"):
+            with Alert(variant="info", icon="loader"):
+                with Row(gap=3, align="center"):
+                    Loader(variant="dots", size="sm")
+                    with Column(gap=1):
+                        AlertTitle("Loading match")
+                        AlertDescription(
+                            "Fetching match context and evidence preview\u2026"
+                        )
         with If("analysis_status == 'idle' && !error"):
             with Alert(variant="info", icon="circle"):
                 AlertTitle("Idle")
@@ -337,12 +372,12 @@ def _build_progression_slot() -> None:
                                 ChartSeries(
                                     dataKey="innings_1",
                                     label="Innings 1",
-                                    color="#2563eb",
+                                    color="#2c5a3f",
                                 ),
                                 ChartSeries(
                                     dataKey="innings_2",
                                     label="Innings 2",
-                                    color="#16a34a",
+                                    color="#a83626",
                                 ),
                             ],
                             xAxis="over",

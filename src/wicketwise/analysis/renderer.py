@@ -115,7 +115,12 @@ def _render_hypotheses(state: AnalysisState) -> Column:
         if not state.hypotheses:
             Muted("Hypothesis judgments will appear after evidence collection.")
         for hypothesis in state.hypotheses:
-            with Card():
+            border_cls = (
+                "border-l-2 border-l-[#2c5a3f]"
+                if hypothesis.status == "supported"
+                else "border-l-2 border-l-[#d8d1bd]"
+            )
+            with Card(css_class=border_cls):
                 with CardHeader():
                     with Row(gap=2, align="center"):
                         CardTitle(hypothesis.hypothesis)
@@ -152,7 +157,7 @@ def _render_counterfactuals(state: AnalysisState) -> Column:
         if not state.counterfactuals:
             Muted("Counterfactual estimates will appear after pivot analysis.")
         for counterfactual in state.counterfactuals:
-            with Card():
+            with Card(css_class="border-l-2 border-l-[#b88419]"):
                 with CardHeader():
                     with Row(gap=2, align="center"):
                         CardTitle(counterfactual.scenario)
@@ -187,7 +192,7 @@ def _render_verdict(state: AnalysisState) -> Column:
         if state.final_verdict is None:
             Muted("The cited final verdict will appear when analysis completes.")
         else:
-            H2(state.final_verdict.headline)
+            H2(state.final_verdict.headline, css_class="text-2xl")
             Lead(state.final_verdict.short_verdict)
             P(state.final_verdict.detailed_explanation)
             with Row(gap=2, align="center"):
@@ -254,7 +259,7 @@ def _check_variant(status: str) -> str:
 
 
 def _render_interaction_log(state: AnalysisState) -> Column:
-    with Column(gap=3) as root:
+    with Column(gap=2) as root:
         _render_failure_notice(state)
         if not state.interaction_log:
             Muted("Interaction logs will appear once analysis starts.")
