@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 
 from wicketwise.agent.schemas import (
@@ -12,6 +13,8 @@ from wicketwise.agent.schemas import (
     FactorAttributionOutput,
     FinalVerdict,
     HypothesisJudgment,
+    LogEntry,
+    LogEntryType,
     PivotMoment,
     PlanOutput,
     SelfCheckItem,
@@ -60,7 +63,7 @@ def run_mock_analysis(
 
     try:
         state.status = "running"
-        _run_mock_analysis_in_place(state, repository)
+        _run_mock_analysis_in_place(state, repository, store=store)
         state.status = "complete"
     except Exception as exc:  # pragma: no cover - defensive boundary for background tasks
         state.status = "failed"
@@ -91,7 +94,14 @@ def run_mock_analysis_sync(
 def _run_mock_analysis_in_place(
     state: AnalysisState,
     repository: CricketDataRepository,
+    store: AnalysisStore | None = None,
 ) -> None:
+    def _save() -> None:
+        if store:
+            store.save(state)
+
+    # --- Plan phase ---
+    _append_log(state, phase="plan", entry_type="phase_start", summary="Starting plan phase.")
     losing_innings = _derive_losing_innings(state.match_id, state.losing_team, repository)
     hypotheses = [HYPOTHESIS_LABELS[key] for key in HYPOTHESIS_TAXONOMY[:5]]
     plan = PlanOutput(
@@ -115,7 +125,13 @@ def _run_mock_analysis_in_place(
         event_type="model_output",
         summary=plan.summary,
     )
+    _append_log(state, phase="plan", entry_type="phase_complete", summary="Plan phase complete.")
+    _save()
 
+    # --- Evidence phase ---
+    _append_log(
+        state, phase="evidence", entry_type="phase_start", summary="Starting evidence collection."
+    )
     tool_results = {
         "phase": _call_tool(
             state,
@@ -146,7 +162,18 @@ def _run_mock_analysis_in_place(
 
     evidence = _normalize_evidence(state, tool_results, state.losing_team)
     state.evidence_ledger.extend(evidence)
+    _append_log(
+        state,
+        phase="evidence",
+        entry_type="phase_complete",
+        summary=f"Evidence phase complete. {len(evidence)} evidence row(s) normalized.",
+    )
+    _save()
 
+    # --- Judge phase ---
+    _append_log(
+        state, phase="judge", entry_type="phase_start", summary="Starting hypothesis judgments."
+    )
     state.hypotheses.extend(_build_hypothesis_judgments(hypotheses, evidence))
     for judgment in state.hypotheses:
         _append_event(
@@ -157,7 +184,11 @@ def _run_mock_analysis_in_place(
             summary=f"{judgment.hypothesis}: {judgment.status} at {judgment.confidence:.0%}.",
             evidence_id=judgment.evidence_ids[0] if judgment.evidence_ids else None,
         )
+    _append_log(state, phase="judge", entry_type="phase_complete", summary="Judge phase complete.")
+    _save()
 
+    # --- Pivot phase ---
+    _append_log(state, phase="pivot", entry_type="phase_start", summary="Starting pivot analysis.")
     state.pivot_moments.extend(_build_pivots(tool_results["pivots"], evidence))
     for pivot in state.pivot_moments:
         _append_event(
@@ -168,7 +199,16 @@ def _run_mock_analysis_in_place(
             summary=f"Reviewed pivot at {pivot.over_or_ball}: {pivot.event}",
             evidence_id=pivot.evidence_ids[0] if pivot.evidence_ids else None,
         )
+    _append_log(state, phase="pivot", entry_type="phase_complete", summary="Pivot phase complete.")
+    _save()
 
+    # --- Counterfactual phase ---
+    _append_log(
+        state,
+        phase="counterfactual",
+        entry_type="phase_start",
+        summary="Starting counterfactual estimates.",
+    )
     state.counterfactuals.extend(_build_counterfactuals(state.losing_team, evidence))
     for counterfactual in state.counterfactuals:
         _append_event(
@@ -179,7 +219,21 @@ def _run_mock_analysis_in_place(
             summary=counterfactual.scenario,
             evidence_id=counterfactual.evidence_ids[0] if counterfactual.evidence_ids else None,
         )
+    _append_log(
+        state,
+        phase="counterfactual",
+        entry_type="phase_complete",
+        summary="Counterfactual phase complete.",
+    )
+    _save()
 
+    # --- Attribution phase ---
+    _append_log(
+        state,
+        phase="attribution",
+        entry_type="phase_start",
+        summary="Starting factor attribution.",
+    )
     state.factor_attribution = _build_attribution(state.hypotheses)
     _append_event(
         state,
@@ -188,11 +242,20 @@ def _run_mock_analysis_in_place(
         event_type="model_output",
         summary="Assigned supported factors to a 100% attribution total.",
     )
+    _append_log(
+        state,
+        phase="attribution",
+        entry_type="phase_complete",
+        summary="Attribution phase complete.",
+    )
+    _save()
 
+    # --- Verdict phase ---
+    _append_log(
+        state, phase="verdict", entry_type="phase_start", summary="Starting verdict synthesis."
+    )
     state.final_verdict = _build_verdict(state, evidence)
     _mark_verdict_evidence(state)
-    state.self_check = _build_self_check(state)
-
     _append_event(
         state,
         phase="verdict",
@@ -201,6 +264,16 @@ def _run_mock_analysis_in_place(
         summary=state.final_verdict.headline,
         evidence_id=state.final_verdict.evidence_ids[0],
     )
+    _append_log(
+        state, phase="verdict", entry_type="phase_complete", summary="Verdict phase complete."
+    )
+    _save()
+
+    # --- Self-check phase ---
+    _append_log(
+        state, phase="self_check", entry_type="phase_start", summary="Starting self-check."
+    )
+    state.self_check = _build_self_check(state)
     _append_event(
         state,
         phase="self_check",
@@ -208,6 +281,10 @@ def _run_mock_analysis_in_place(
         event_type="model_output",
         summary="Self-check completed for evidence citations and attribution totals.",
     )
+    _append_log(
+        state, phase="self_check", entry_type="phase_complete", summary="Self-check complete."
+    )
+    _save()
 
 
 def _derive_losing_innings(
@@ -238,6 +315,14 @@ def _call_tool(
         summary=f"Calling {tool_name} for {state.losing_team}.",
         tool_name=tool_name,
     )
+    _append_log(
+        state,
+        phase="evidence",
+        entry_type="tool_call",
+        summary=f"Calling {tool_name}.",
+        tool_name=tool_name,
+        tool_args={"match_id": state.match_id, "losing_team": state.losing_team},
+    )
     result = call()
     if "error" in result:
         _append_event(
@@ -248,6 +333,13 @@ def _call_tool(
             summary=f"{tool_name} returned unavailable data: {result['error']}",
             tool_name=tool_name,
         )
+        _append_log(
+            state,
+            phase="evidence",
+            entry_type="error",
+            summary=f"{tool_name} error: {result['error']}",
+            tool_name=tool_name,
+        )
         return result
 
     row_count = len(result.get("rows", []))
@@ -256,6 +348,13 @@ def _call_tool(
         phase="evidence",
         reasoning_type="lookup",
         event_type="tool_result",
+        summary=f"{tool_name} returned {row_count} row(s).",
+        tool_name=tool_name,
+    )
+    _append_log(
+        state,
+        phase="evidence",
+        entry_type="tool_result",
         summary=f"{tool_name} returned {row_count} row(s).",
         tool_name=tool_name,
     )
@@ -569,6 +668,32 @@ def _append_event(
             summary=summary,
             evidence_id=evidence_id,
             tool_name=tool_name,
+        )
+    )
+
+
+def _append_log(
+    state: AnalysisState,
+    *,
+    phase: str,
+    entry_type: LogEntryType,
+    summary: str,
+    detail: str | None = None,
+    tool_name: str | None = None,
+    tool_args: dict[str, Any] | None = None,
+    turn_number: int | None = None,
+) -> None:
+    state.interaction_log.append(
+        LogEntry(
+            sequence=len(state.interaction_log) + 1,
+            timestamp=datetime.now(UTC).isoformat(),
+            phase=phase,  # type: ignore[arg-type]
+            entry_type=entry_type,
+            summary=summary,
+            detail=detail[:1000] if detail else None,
+            tool_name=tool_name,
+            tool_args=tool_args,
+            turn_number=turn_number,
         )
     )
 

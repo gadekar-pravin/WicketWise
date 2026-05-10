@@ -5,6 +5,8 @@ from typing import Any
 from prefab_ui.components import (
     H2,
     H3,
+    Accordion,
+    AccordionItem,
     Alert,
     AlertDescription,
     AlertTitle,
@@ -14,6 +16,7 @@ from prefab_ui.components import (
     CardDescription,
     CardHeader,
     CardTitle,
+    Code,
     Column,
     DataTable,
     DataTableColumn,
@@ -49,6 +52,7 @@ def render_status_slots(state: AnalysisState) -> dict[str, Any]:
         "attribution_slot": _component_tree(_render_attribution, state),
         "verdict_slot": _component_tree(_render_verdict, state),
         "self_check_slot": _component_tree(_render_self_check, state),
+        "interaction_log_slot": _component_tree(_render_interaction_log, state),
     }
 
 
@@ -247,3 +251,44 @@ def _check_variant(status: str) -> str:
         "warning": "warning",
         "fail": "destructive",
     }.get(status, "secondary")
+
+
+def _render_interaction_log(state: AnalysisState) -> Column:
+    with Column(gap=3) as root:
+        _render_failure_notice(state)
+        if not state.interaction_log:
+            Muted("Interaction logs will appear once analysis starts.")
+        else:
+            with Accordion(collapsible=True):
+                for entry in state.interaction_log:
+                    title = f"[{entry.phase}] {entry.summary}"
+                    with AccordionItem(title=title, value=f"log-{entry.sequence}"):
+                        with Column(gap=2):
+                            with Row(gap=2, align="center"):
+                                Badge(entry.phase, variant=_phase_variant(entry.phase))
+                                Badge(
+                                    entry.entry_type,
+                                    variant=_log_type_variant(entry.entry_type),
+                                )
+                                Muted(entry.timestamp)
+                                if entry.turn_number is not None:
+                                    Muted(f"Turn {entry.turn_number}")
+                            if entry.tool_name:
+                                Muted(f"Tool: {entry.tool_name}")
+                            if entry.tool_args:
+                                Code(str(entry.tool_args))
+                            if entry.detail:
+                                Code(entry.detail)
+    return root
+
+
+def _log_type_variant(entry_type: str) -> str:
+    return {
+        "phase_start": "outline",
+        "llm_request": "info",
+        "llm_response": "info",
+        "tool_call": "secondary",
+        "tool_result": "success",
+        "phase_complete": "success",
+        "error": "destructive",
+    }.get(entry_type, "secondary")

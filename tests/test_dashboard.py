@@ -146,9 +146,12 @@ def test_build_dashboard_analyze_button_posts_selected_match():
     analyze_button = next(button for button in buttons if button["label"] == "Analyze")
 
     assert analyze_button["disabled"] == "{{ !selected_match || analysis_status == 'running' }}"
-    assert analyze_button["onClick"]["method"] == "POST"
-    assert analyze_button["onClick"]["url"] == "/api/analyze"
-    assert analyze_button["onClick"]["body"] == {"match_id": "{{ selected_match_id }}"}
+    # onClick is a list [Fetch.post(...), SetInterval(...)]
+    on_click = analyze_button["onClick"]
+    fetch_action = on_click[0] if isinstance(on_click, list) else on_click
+    assert fetch_action["method"] == "POST"
+    assert fetch_action["url"] == "/api/analyze"
+    assert fetch_action["body"] == {"match_id": "{{ selected_match_id }}"}
 
 
 def test_build_dashboard_polling_updates_phase_6_slots():
@@ -172,6 +175,7 @@ def test_build_dashboard_polling_updates_phase_6_slots():
         "attribution_slot",
         "verdict_slot",
         "self_check_slot",
+        "interaction_log_slot",
     }.issubset(updated_keys)
 
 
@@ -183,6 +187,14 @@ def test_build_dashboard_contains_phase_3_tool_preview_regions():
     assert "Phase Performance" in tree_str
     assert "Bowling Matchups" in tree_str
     assert "selected_match.evidence_preview.pivot_candidates.rows" in tree_str
+
+
+def test_build_dashboard_contains_interaction_log_panel():
+    tree = build_dashboard().to_json()
+    tree_str = json.dumps(tree)
+
+    assert "LLM Interaction Log" in tree_str
+    assert "interaction_log_slot" in tree_str
 
 
 def test_build_dashboard_contains_phase_6_visual_components():

@@ -156,6 +156,7 @@ class PivotCandidateRow(BaseModel):
         if isinstance(value, (int, float)):
             return str(value)
         return value  # type: ignore[return-value]
+
     why_it_mattered: str
     evidence_indicators: list[str] = Field(default_factory=list)
 

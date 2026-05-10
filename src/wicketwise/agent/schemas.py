@@ -4,6 +4,16 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+LogEntryType = Literal[
+    "phase_start",
+    "llm_request",
+    "llm_response",
+    "tool_call",
+    "tool_result",
+    "phase_complete",
+    "error",
+]
+
 AnalysisStatus = Literal["idle", "running", "complete", "failed"]
 AnalysisPhase = Literal[
     "plan",
@@ -41,6 +51,20 @@ class AgentEvent(BaseModel):
     summary: str
     evidence_id: str | None = None
     tool_name: str | None = None
+
+
+class LogEntry(BaseModel):
+    """Verbose interaction log entry for real-time LLM debugging."""
+
+    sequence: int
+    timestamp: str  # ISO 8601
+    phase: AnalysisPhase
+    entry_type: LogEntryType
+    summary: str
+    detail: str | None = None
+    tool_name: str | None = None
+    tool_args: dict[str, Any] | None = None
+    turn_number: int | None = None
 
 
 class EvidenceObject(BaseModel):
@@ -168,6 +192,7 @@ class AnalysisState(BaseModel):
     factor_attribution: FactorAttributionOutput | None = None
     final_verdict: FinalVerdict | None = None
     self_check: SelfCheckOutput | None = None
+    interaction_log: list[LogEntry] = Field(default_factory=list)
 
     def public_json(self) -> dict[str, Any]:
         return self.model_dump(mode="json")
@@ -193,3 +218,4 @@ class AnalysisStatusResponse(BaseModel):
     attribution_slot: dict[str, Any] | None = None
     verdict_slot: dict[str, Any] | None = None
     self_check_slot: dict[str, Any] | None = None
+    interaction_log_slot: dict[str, Any] | None = None

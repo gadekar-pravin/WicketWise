@@ -202,6 +202,43 @@ def test_mock_loop_completes_from_running_state():
     assert completed.status == "complete"
 
 
+def test_mock_loop_populates_interaction_log():
+    store = AnalysisStore()
+    state = store.create(match_id="t20-001", losing_team="Australia")
+
+    run_mock_analysis(state.analysis_id, FakeAgentRepository(), store)
+    completed = store.get(state.analysis_id)
+
+    assert completed is not None
+    log = completed.interaction_log
+    assert len(log) > 0
+    entry_types = {entry.entry_type for entry in log}
+    assert {"phase_start", "phase_complete", "tool_call", "tool_result"}.issubset(entry_types)
+    assert all(entry.timestamp for entry in log)
+    assert log[0].sequence == 1
+
+
+def test_mock_loop_incremental_saves():
+    """Verify store.save() is called more than once during analysis."""
+
+    class SpyStore(AnalysisStore):
+        def __init__(self) -> None:
+            super().__init__()
+            self.save_count = 0
+
+        def save(self, state) -> None:
+            self.save_count += 1
+            super().save(state)
+
+    spy_store = SpyStore()
+    state = spy_store.create(match_id="t20-001", losing_team="Australia")
+
+    run_mock_analysis(state.analysis_id, FakeAgentRepository(), spy_store)
+
+    # At minimum: create(1) + 8 phase saves + final save = 10
+    assert spy_store.save_count > 2
+
+
 def test_mock_loop_keeps_raw_tool_results_out_of_evidence_ledger():
     store = AnalysisStore()
     state = store.create(match_id="t20-001", losing_team="Australia")

@@ -10,6 +10,7 @@ from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_ex
 
 from wicketwise.agent.loop import (
     _append_event,
+    _append_log,
     _mark_verdict_evidence,
     _normalize_evidence,
 )
@@ -104,6 +105,7 @@ def run_gemini_analysis(
             settings=settings or get_settings(),
             client=client,
             max_turns=max_turns,
+            store=store,
         )
         state.status = "complete"
     except Exception as exc:  # pragma: no cover - defensive boundary for background tasks
@@ -152,6 +154,7 @@ def _run_gemini_analysis_in_place(
     settings: Settings,
     client: GeminiClientProtocol | None,
     max_turns: int,
+    store: AnalysisStore | None = None,
 ) -> None:
     if client is None and not settings.gemini_api_key:
         raise GeminiAnalysisError("GEMINI_API_KEY is required when ANALYSIS_MODE=gemini.")
@@ -162,12 +165,24 @@ def _run_gemini_analysis_in_place(
         model=settings.gemini_model,
         repository=repository,
         max_turns=max_turns,
+        state=state,
+        store=store,
     )
 
     for phase in PHASE_ORDER:
+        _append_log(state, phase=phase, entry_type="phase_start", summary=f"Starting {phase}.")
         turns_before = context.turn_count
         output = context.request_phase_output(state, phase)  # type: ignore[arg-type]
         _apply_phase_output(state, phase, output, context.tool_results)  # type: ignore[arg-type]
+        _append_log(
+            state,
+            phase=phase,
+            entry_type="phase_complete",
+            summary=f"Phase {phase} complete.",
+            turn_number=context.turn_count,
+        )
+        if store:
+            store.save(state)
         _log.info(
             "Phase %s completed in %d turn(s) (total: %d/%d)",
             phase,
@@ -185,6 +200,8 @@ class _GeminiRunContext:
         model: str,
         repository: CricketDataRepository,
         max_turns: int,
+        state: AnalysisState | None = None,
+        store: AnalysisStore | None = None,
     ) -> None:
         self.client = client
         self.model = model
@@ -193,10 +210,25 @@ class _GeminiRunContext:
         self.turn_count = 0
         self.contents: list[Any] = []
         self.tool_results: dict[str, dict[str, Any]] = {}
+        self._state = state
+        self._store = store
+
+    def _incremental_save(self) -> None:
+        if self._store and self._state:
+            self._store.save(self._state)
 
     def request_phase_output(self, state: AnalysisState, phase: AnalysisPhase) -> BaseModel:
         schema_type = _schema_for_phase(phase)
-        self.contents.append(_user_content(build_phase_prompt(phase, state)))
+        prompt = build_phase_prompt(phase, state)
+        self.contents.append(_user_content(prompt))
+        _append_log(
+            state,
+            phase=phase,
+            entry_type="llm_request",
+            summary=f"Sending {phase} prompt to Gemini.",
+            detail=prompt,
+            turn_number=self.turn_count + 1,
+        )
 
         tool_rounds = 0
         while True:
@@ -213,9 +245,19 @@ class _GeminiRunContext:
                         [self._execute_tool(state, phase, call) for call in function_calls]
                     )
                 )
+                self._incremental_save()
                 continue
 
             text = _extract_text(response)
+            _append_log(
+                state,
+                phase=phase,
+                entry_type="llm_response",
+                summary=f"Gemini responded for {phase}.",
+                detail=text,
+                turn_number=self.turn_count,
+            )
+            self._incremental_save()
             parsed = self._parse_with_repair(state, phase, text, schema_type)
             self.contents.append(_model_text_content(parsed.model_dump_json()))
             return parsed
@@ -236,6 +278,15 @@ class _GeminiRunContext:
             summary=f"Gemini requested {tool_name}.",
             tool_name=tool_name,
         )
+        _append_log(
+            state,
+            phase=phase,
+            entry_type="tool_call",
+            summary=f"Gemini called {tool_name}.",
+            tool_name=tool_name,
+            tool_args=args,
+            turn_number=self.turn_count,
+        )
 
         result = _call_cricket_tool(tool_name, args, self.repository)
         self.tool_results[tool_name] = result
@@ -246,6 +297,13 @@ class _GeminiRunContext:
                 reasoning_type="fallback",
                 event_type="fallback",
                 summary=f"{tool_name} returned unavailable data: {result['error']}",
+                tool_name=tool_name,
+            )
+            _append_log(
+                state,
+                phase=phase,
+                entry_type="error",
+                summary=f"{tool_name} error: {result['error']}",
                 tool_name=tool_name,
             )
         else:
@@ -259,6 +317,14 @@ class _GeminiRunContext:
                 event_type="tool_result",
                 summary=f"{tool_name} returned {row_count} row(s).",
                 tool_name=tool_name,
+            )
+            _append_log(
+                state,
+                phase=phase,
+                entry_type="tool_result",
+                summary=f"{tool_name} returned {row_count} row(s).",
+                tool_name=tool_name,
+                turn_number=self.turn_count,
             )
         return tool_name, result
 

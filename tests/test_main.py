@@ -297,6 +297,7 @@ def test_api_status_returns_completed_slot_payloads():
     assert payload["evidence_slot"]["type"] == "Column"
     assert payload["hypotheses_slot"]["type"] == "Column"
     assert payload["verdict_slot"]["type"] == "Column"
+    assert payload["interaction_log_slot"]["type"] == "Column"
     rendered = json.dumps(payload)
     assert "Claim" in rendered
     assert "Evidence:" in rendered

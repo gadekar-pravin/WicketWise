@@ -55,6 +55,7 @@ DASHBOARD_SLOT_KEYS = (
     "attribution_slot",
     "verdict_slot",
     "self_check_slot",
+    "interaction_log_slot",
 )
 
 
@@ -71,7 +72,9 @@ def build_dashboard(matches: list[MatchLibraryRow] | None = None) -> PrefabApp:
 
         with Grid(columns={"default": 1, "lg": 2}, gap=6):
             _build_trace_panel()
+            _build_interaction_log_panel()
 
+        with Grid(columns={"default": 1, "lg": 2}, gap=6):
             with Column(gap=6):
                 _build_slot_card(
                     "Hypotheses",
@@ -251,6 +254,7 @@ def _status_update_actions() -> list[SetState]:
         SetState("attribution_slot", Rx("$result.attribution_slot")),
         SetState("verdict_slot", Rx("$result.verdict_slot")),
         SetState("self_check_slot", Rx("$result.self_check_slot")),
+        SetState("interaction_log_slot", Rx("$result.interaction_log_slot")),
     ]
 
 
@@ -391,6 +395,16 @@ def _build_trace_event(phase: str, summary: str) -> None:
     with Row(gap=3, align="start"):
         Badge(phase, variant="outline")
         P(summary)
+
+
+def _build_interaction_log_panel() -> None:
+    with Card():
+        with CardHeader():
+            CardTitle("LLM Interaction Log")
+            CardDescription("Real-time inputs and outputs from the analysis agent.")
+        with CardContent():
+            with Slot("interaction_log_slot"):
+                Muted("Interaction logs will appear once analysis starts.")
 
 
 def _build_slot_card(title: str, slot_name: str, fallback: str) -> None:
