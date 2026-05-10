@@ -13,6 +13,7 @@ from wicketwise.analysis.renderer import render_status_slots
 from wicketwise.analysis.state import AnalysisStore, analysis_store
 from wicketwise.config import Settings, get_settings
 from wicketwise.dashboard.app import build_dashboard
+from wicketwise.dashboard.page import render_page
 from wicketwise.data.repository import BigQueryMatchRepository, get_match_repository
 from wicketwise.data.schemas import InningsProgressionRow, MatchDataResponse, MatchLibraryRow
 from wicketwise.tools.cricket import build_evidence_preview
@@ -27,7 +28,7 @@ AnalysisRunner = Callable[[str, BigQueryMatchRepository, AnalysisStore], None]
 @app.get("/", response_class=HTMLResponse)
 def dashboard(repository: MatchRepositoryDep) -> HTMLResponse:
     matches = repository.list_matches()
-    return HTMLResponse(build_dashboard(matches).html())
+    return HTMLResponse(render_page(build_dashboard(matches)))
 
 
 @app.get("/api/matches", response_model=list[MatchLibraryRow])
