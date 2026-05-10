@@ -144,6 +144,7 @@ def _build_match_controls(matches: list[MatchLibraryRow]) -> None:
                         placeholder="Select a curated T20 match",
                         name="selected_match_id",
                         on_change=[
+                            SetState("selected_match_id", Rx("$event")),
                             SetState("selected_match", ""),
                             SetState("analysis_id", ""),
                             SetState("analysis_status", "idle"),
@@ -183,23 +184,25 @@ def _build_match_controls(matches: list[MatchLibraryRow]) -> None:
                     "Analyze",
                     icon="play",
                     disabled=Rx("!selected_match || analysis_status == 'running'"),
-                    on_click=Fetch.post(
-                        "/api/analyze",
-                        body={"match_id": "{{ selected_match_id }}"},
-                        on_success=[
-                            SetState("analysis_id", Rx("$result.analysis_id")),
-                            SetState("analysis_status", Rx("$result.status")),
-                            SetState("error", ""),
-                            *_clear_slot_actions(),
-                            _poll_status_action(),
-                        ],
-                        on_error=[
-                            SetState("analysis_id", ""),
-                            SetState("analysis_status", "failed"),
-                            SetState("error", "Unable to start analysis."),
-                            *_clear_slot_actions(),
-                        ],
-                    ),
+                    on_click=[
+                        Fetch.post(
+                            "/api/analyze",
+                            body={"match_id": "{{ selected_match_id }}"},
+                            on_success=[
+                                SetState("analysis_id", Rx("$result.analysis_id")),
+                                SetState("analysis_status", Rx("$result.status")),
+                                SetState("error", ""),
+                                *_clear_slot_actions(),
+                            ],
+                            on_error=[
+                                SetState("analysis_id", ""),
+                                SetState("analysis_status", "failed"),
+                                SetState("error", "Unable to start analysis."),
+                                *_clear_slot_actions(),
+                            ],
+                        ),
+                        _poll_status_action(),
+                    ],
                 )
 
 

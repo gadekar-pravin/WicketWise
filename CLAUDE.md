@@ -50,7 +50,8 @@ See config.py for full list. Key ones:
 
 Live BigQuery setup:
 - Project: `wicketwise-demo`, Dataset: `cricket`, Location: US
-- Run with: `GOOGLE_CLOUD_PROJECT=wicketwise-demo BIGQUERY_DATASET=cricket uv run uvicorn wicketwise.main:app --reload`
+- Run with: `set -a && source .env && set +a && uv run uvicorn wicketwise.main:app --reload`
+- Or inline: `GOOGLE_CLOUD_PROJECT=wicketwise-demo BIGQUERY_DATASET=cricket uv run uvicorn wicketwise.main:app --reload`
 
 ## BigQuery data layer
 

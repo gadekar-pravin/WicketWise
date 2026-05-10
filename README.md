@@ -23,12 +23,10 @@ uv sync
 
 # Copy env template and customize
 cp .env.example .env
+# Edit .env — set GOOGLE_CLOUD_PROJECT, BIGQUERY_DATASET, and optionally GEMINI_API_KEY
 
-# Run the app (mock mode — no Gemini needed)
-ANALYSIS_MODE=mock \
-GOOGLE_CLOUD_PROJECT=wicketwise-demo \
-BIGQUERY_DATASET=cricket \
-uv run uvicorn wicketwise.main:app --reload
+# Run the app (sources all env vars from .env)
+set -a && source .env && set +a && uv run uvicorn wicketwise.main:app --reload
 ```
 
 Open http://localhost:8000 in your browser.
@@ -56,20 +54,25 @@ The seed script loads 10 curated T20 matches (806 rows across 7 tables) and is s
 
 ## Running the App
 
-### Mock Mode (no Gemini needed)
+### Using .env (recommended)
 
 ```bash
+# Source .env and start the server
+set -a && source .env && set +a && uv run uvicorn wicketwise.main:app --reload
+```
+
+Set `ANALYSIS_MODE=mock` in `.env` for deterministic mode (no Gemini key needed), or `ANALYSIS_MODE=gemini` for live AI (requires `GEMINI_API_KEY`).
+
+### Inline (alternative)
+
+```bash
+# Mock mode — no Gemini needed
 ANALYSIS_MODE=mock \
 GOOGLE_CLOUD_PROJECT=wicketwise-demo \
 BIGQUERY_DATASET=cricket \
 uv run uvicorn wicketwise.main:app --reload
-```
 
-Uses a deterministic analysis loop with fixture data. BigQuery is still required for match data and charts.
-
-### Live Mode (Gemini-powered)
-
-```bash
+# Live mode — Gemini-powered
 ANALYSIS_MODE=gemini \
 GOOGLE_CLOUD_PROJECT=wicketwise-demo \
 BIGQUERY_DATASET=cricket \
@@ -77,7 +80,7 @@ GEMINI_API_KEY=your-api-key-here \
 uv run uvicorn wicketwise.main:app --reload
 ```
 
-The Gemini agent calls cricket data tools, reasons through 8 phases, and populates the dashboard in real time.
+BigQuery is required in all modes for match data and charts. The Gemini agent calls cricket data tools, reasons through 8 phases, and populates the dashboard in real time.
 
 ## Environment Variables
 
