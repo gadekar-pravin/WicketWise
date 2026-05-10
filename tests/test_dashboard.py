@@ -77,14 +77,19 @@ def test_build_dashboard_returns_prefab_app():
     assert result.title == "WicketWise"
 
 
-def test_build_dashboard_contains_phase_6_shell_markers():
+def test_build_dashboard_contains_editorial_shell_markers():
     tree = build_dashboard().to_json()
     tree_str = json.dumps(tree)
 
     assert "WicketWise" in tree_str
+    assert "ww-masthead" in tree_str
+    assert "Curated T20 evidence dossier" in tree_str
     assert "Match Selector" in tree_str
+    assert "Match Summary & Innings Progression" in tree_str
     assert "Reasoning Trace" in tree_str
-    assert "Phase 6" in tree_str
+    assert "Phase 6 / Investigative analysis" in tree_str
+    assert "Final Verdict & Self-Check" in tree_str
+    assert "Self-Check Verification" in tree_str
     assert "The AI does not merely answer. It investigates." in tree_str
     assert "Analysis running" in tree_str
     assert "Analysis complete" in tree_str
@@ -137,14 +142,10 @@ def test_build_dashboard_load_button_fetches_selected_match_data():
     buttons = find_components(tree, "Button")
     load_button = next(button for button in buttons if button["label"] == "Load Match")
 
-    assert load_button["disabled"] == "{{ match_loading || !selected_match_id }}"
+    assert load_button["disabled"] == "{{ !selected_match_id }}"
     on_click = load_button["onClick"]
-    assert isinstance(on_click, list)
-    assert on_click[0]["action"] == "setState"
-    assert on_click[0]["key"] == "match_loading"
-    assert on_click[0]["value"] == "true"
-    fetch = on_click[1]
-    assert fetch["url"] == "/api/match-data/{{ selected_match_id }}"
+    assert on_click["action"] == "fetch"
+    assert on_click["url"] == "/api/match-data/{{ selected_match_id }}"
 
 
 def test_build_dashboard_analyze_button_posts_selected_match():
@@ -205,25 +206,21 @@ def test_build_dashboard_contains_interaction_log_panel():
     assert "interaction_log_slot" in tree_str
 
 
-def test_build_dashboard_contains_phase_6_visual_components():
+def test_build_dashboard_contains_editorial_visual_components():
     tree = build_dashboard().to_json()
     tree_str = json.dumps(tree)
 
     line_charts = find_components(tree, "LineChart")
-    metrics = find_components(tree, "Metric")
     alerts = find_components(tree, "Alert")
     loaders = find_components(tree, "Loader")
 
     assert line_charts[0]["data"] == "{{ selected_match.progression_chart }}"
     assert line_charts[0]["series"][0]["dataKey"] == "innings_1"
     assert line_charts[0]["series"][1]["dataKey"] == "innings_2"
-    assert {metric["label"] for metric in metrics} >= {
-        "Winner",
-        "Losing Side",
-        "Innings 1",
-        "Innings 2",
-    }
     assert {alert["variant"] for alert in alerts} >= {"info", "destructive", "success"}
     assert loaders[0]["variant"] == "dots"
+    assert "ww-team-grid" in tree_str
+    assert "ww-status-banner" in tree_str
+    assert "ww-verdict-card" in tree_str
     assert "Final Verdict" in tree_str
-    assert "Self Check" in tree_str
+    assert "Self-Check Verification" in tree_str

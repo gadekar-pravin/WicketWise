@@ -22,13 +22,13 @@ from prefab_ui.components import (
     Column,
     DataTable,
     DataTableColumn,
+    Div,
     Else,
     ForEach,
     Grid,
     If,
     Lead,
     Loader,
-    Metric,
     Muted,
     P,
     Row,
@@ -62,57 +62,92 @@ DASHBOARD_SLOT_KEYS = (
 
 
 def build_dashboard(matches: list[MatchLibraryRow] | None = None) -> PrefabApp:
-    """Build the WicketWise dashboard with Phase 6 demo-ready polish."""
-    with Column(gap=6, css_class="min-h-screen p-6 lg:p-10") as view:
-        _build_header()
+    """Build the WicketWise dashboard as an editorial investigation dossier."""
+    with Column(gap=0, css_class="ww-shell") as view:
+        _build_masthead()
         _build_match_controls(matches or [])
         _build_status_panel()
 
-        _section_label("01", "Match Context")
-        with Grid(columns={"default": 1, "lg": 2}, gap=8):
+        _section_header(
+            "01",
+            "Match Summary & Innings Progression",
+            "Result, innings context, and ball-by-ball score pressure.",
+        )
+        with Grid(columns={"default": 1, "lg": 2}, gap=6):
             _build_match_summary_slot()
             _build_progression_slot()
 
-        _section_label("02", "Reasoning")
-        with Grid(columns={"default": 1, "lg": 2}, gap=8):
+        _section_header(
+            "02",
+            "Reasoning Trace & Interaction Log",
+            "Every phase narrated, every model call traced.",
+        )
+        with Grid(columns={"default": 1, "lg": 2}, gap=6):
             _build_trace_panel()
             _build_interaction_log_panel()
 
-        _section_label("03", "Evidence & Hypotheses")
-        with Grid(columns={"default": 1, "lg": 2}, gap=8):
-            with Column(gap=6):
-                _build_slot_card(
-                    "Hypotheses",
-                    "hypotheses_slot",
-                    "Candidate causes and evidence-backed judgments will appear here.",
-                )
-                _build_evidence_preview_slot()
-                _build_slot_card(
-                    "Factor Attribution",
-                    "attribution_slot",
-                    "Supported factors will be ranked here.",
-                )
+        _section_header(
+            "03",
+            "Hypotheses",
+            "Candidate causes, each judged against the evidence ledger.",
+        )
+        _build_slot_card(
+            "Hypotheses",
+            "hypotheses_slot",
+            "Candidate causes and evidence-backed judgments will appear here.",
+            css_class="ww-card-flat",
+        )
 
-        _section_label("04", "Pivots & Counterfactuals")
-        with Grid(columns={"default": 1, "lg": 2}, gap=8):
+        _section_header(
+            "04",
+            "Evidence Ledger",
+            "Normalized evidence after analysis, with tool previews before it.",
+        )
+        _build_evidence_preview_slot()
+
+        _section_header(
+            "05",
+            "Factor Attribution",
+            "Supported factors weighted into a 100 percent causal split.",
+        )
+        _build_slot_card(
+            "Factor Attribution",
+            "attribution_slot",
+            "Supported factors will be ranked here.",
+            css_class="ww-card-flat",
+        )
+
+        _section_header(
+            "06",
+            "Pivots & Counterfactuals",
+            "The decisive moments, then the worlds where one variable changes.",
+        )
+        with Grid(columns={"default": 1, "lg": 2}, gap=6):
             _build_pivot_preview_slot()
             _build_slot_card(
                 "Counterfactuals",
                 "counterfactuals_slot",
                 "Bounded estimate cards will appear here.",
+                css_class="ww-card-flat",
             )
 
-        _section_label("05", "Verdict & Verification")
-        with Grid(columns={"default": 1, "lg": 2}, gap=8):
+        _section_header(
+            "07",
+            "Final Verdict & Self-Check",
+            "A signed conclusion and verification stamps.",
+        )
+        with Grid(columns={"default": 1, "lg": 2}, gap=6):
             _build_slot_card(
                 "Final Verdict",
                 "verdict_slot",
                 "The cited post-match verdict will appear here.",
+                css_class="ww-verdict-card",
             )
             _build_slot_card(
-                "Self Check",
+                "Self-Check Verification",
                 "self_check_slot",
                 "Verification results will appear here.",
+                css_class="ww-card-flat",
             )
 
     return PrefabApp(
@@ -131,37 +166,40 @@ def build_dashboard(matches: list[MatchLibraryRow] | None = None) -> PrefabApp:
     )
 
 
-def _section_label(number: str, title: str) -> None:
-    Text(
-        f"\u00a7 {number}  {title}",
-        css_class="text-xs uppercase tracking-[.14em] text-[#8b8472] mt-4",
-    )
+def _build_masthead() -> None:
+    with Div(css_class="ww-masthead"):
+        with Div(css_class="ww-wordmark"):
+            Text("WW", css_class="ww-mark")
+            H1("WicketWise")
+        with Div(css_class="ww-masthead-meta"):
+            Text("Phase 6 / Investigative analysis", css_class="ww-kicker")
+            Text("The AI does not merely answer. It investigates.", css_class="ww-tagline")
+        with Div(css_class="ww-status-stack"):
+            with Row(gap=2, align="center"):
+                Badge("Prefab UI", variant="outline")
+                Badge("{{ analysis_status }}", variant="default")
+            Text("Curated T20 evidence dossier", css_class="ww-kicker")
 
 
-def _build_header() -> None:
-    with Row(gap=3, align="center", css_class="justify-between"):
-        with Column(gap=2):
-            with Row(gap=3, align="center"):
-                H1("WicketWise", css_class="text-4xl tracking-tight")
-                Badge("Phase 6", variant="outline")
-            Lead(
-                "The AI does not merely answer. It investigates.",
-                css_class="text-sm tracking-wide",
-            )
-        with Row(gap=2, align="center"):
-            Badge("Prefab UI", variant="outline")
-            Badge("{{ analysis_status }}", variant="default")
+def _section_header(number: str, title: str, subtitle: str) -> None:
+    with Div(css_class="ww-section"):
+        with Div(css_class="ww-section-head"):
+            Text(f"\u00a7 {number}", css_class="ww-section-num")
+            Text(title, css_class="ww-section-title")
+            Text(subtitle, css_class="ww-section-sub")
 
 
 def _build_match_controls(matches: list[MatchLibraryRow]) -> None:
-    with Card():
-        with CardHeader():
-            CardTitle("Match Investigation")
-            CardDescription("Select a curated match, load context, then start the analysis.")
+    _section_header(
+        "00",
+        "Match Investigation",
+        "Select a curated match, load context, then start the analysis.",
+    )
+    with Card(css_class="ww-selector-card"):
         with CardContent():
-            with Row(gap=3, align="end"):
-                with Column(gap=2, css_class="grow"):
-                    Text("Match Selector")
+            with Div(css_class="ww-selector-row"):
+                with Column(gap=2):
+                    Text("Match Selector", css_class="ww-smallcap")
                     with Select(
                         placeholder="Select a curated T20 match",
                         name="selected_match_id",
@@ -183,29 +221,26 @@ def _build_match_controls(matches: list[MatchLibraryRow]) -> None:
                     "Load Match",
                     icon="download",
                     variant="secondary",
-                    disabled=Rx("match_loading || !selected_match_id"),
-                    on_click=[
-                        SetState("match_loading", "true"),
-                        Fetch.get(
-                            "/api/match-data/{{ selected_match_id }}",
-                            on_success=[
-                                SetState("match_loading", ""),
-                                SetState("selected_match", RESULT),
-                                SetState("analysis_id", ""),
-                                SetState("analysis_status", "idle"),
-                                SetState("error", ""),
-                                *_clear_slot_actions(),
-                            ],
-                            on_error=[
-                                SetState("match_loading", ""),
-                                SetState("selected_match", ""),
-                                SetState("analysis_id", ""),
-                                SetState("analysis_status", "failed"),
-                                SetState("error", "Unable to load selected match."),
-                                *_clear_slot_actions(),
-                            ],
-                        ),
-                    ],
+                    disabled=Rx("!selected_match_id"),
+                    on_click=Fetch.get(
+                        "/api/match-data/{{ selected_match_id }}",
+                        on_success=[
+                            SetState("match_loading", ""),
+                            SetState("selected_match", RESULT),
+                            SetState("analysis_id", ""),
+                            SetState("analysis_status", "idle"),
+                            SetState("error", ""),
+                            *_clear_slot_actions(),
+                        ],
+                        on_error=[
+                            SetState("match_loading", ""),
+                            SetState("selected_match", ""),
+                            SetState("analysis_id", ""),
+                            SetState("analysis_status", "failed"),
+                            SetState("error", "Unable to load selected match."),
+                            *_clear_slot_actions(),
+                        ],
+                    ),
                 )
                 Button(
                     "Analyze",
@@ -236,26 +271,28 @@ def _build_match_controls(matches: list[MatchLibraryRow]) -> None:
 
 
 def _build_status_panel() -> None:
-    with Column(gap=3):
+    with Column(gap=3, css_class="mt-3"):
         with If("match_loading"):
-            with Alert(variant="info", icon="loader"):
+            with Alert(variant="info", icon="loader", css_class="ww-status-banner"):
                 with Row(gap=3, align="center"):
                     Loader(variant="dots", size="sm")
                     with Column(gap=1):
                         AlertTitle("Loading match")
-                        AlertDescription(
-                            "Fetching match context and evidence preview\u2026"
-                        )
+                        AlertDescription("Fetching match context and evidence preview...")
         with If("analysis_status == 'idle' && !error"):
-            with Alert(variant="info", icon="circle"):
+            with Alert(variant="info", icon="circle", css_class="ww-status-banner"):
                 AlertTitle("Idle")
                 AlertDescription("Load a curated match, then start an investigation.")
         with If("analysis_status == 'idle' && error"):
-            with Alert(variant="destructive", icon="triangle-alert"):
+            with Alert(
+                variant="destructive",
+                icon="triangle-alert",
+                css_class="ww-status-banner ww-status-banner-destructive",
+            ):
                 AlertTitle("Load error")
                 AlertDescription("{{ error }}")
         with If("analysis_status == 'running'"):
-            with Alert(variant="info", icon="loader"):
+            with Alert(variant="info", icon="loader", css_class="ww-status-banner"):
                 with Row(gap=3, align="center"):
                     Loader(variant="dots", size="sm")
                     with Column(gap=1):
@@ -264,11 +301,15 @@ def _build_status_panel() -> None:
                             "Polling for reasoning trace, evidence, verdict, and self-check."
                         )
         with If("analysis_status == 'failed'"):
-            with Alert(variant="destructive", icon="triangle-alert"):
+            with Alert(
+                variant="destructive",
+                icon="triangle-alert",
+                css_class="ww-status-banner ww-status-banner-destructive",
+            ):
                 AlertTitle("Analysis failed")
                 AlertDescription("{{ error || 'The investigation could not complete.' }}")
         with If("analysis_status == 'complete'"):
-            with Alert(variant="success", icon="check-circle"):
+            with Alert(variant="success", icon="check-circle", css_class="ww-status-banner"):
                 AlertTitle("Analysis complete")
                 AlertDescription("Review the cited verdict and self-check panels below.")
 
@@ -311,41 +352,35 @@ def _poll_status_action() -> SetInterval:
 def _build_match_summary_slot() -> None:
     with Card():
         with CardHeader():
-            H3("Match Summary")
+            with Row(gap=2, align="center", css_class="justify-between"):
+                H3("Match Summary")
+                Badge("Context", variant="outline")
             CardDescription("Result, innings context, venue, toss, and player signal.")
         with CardContent():
             with Slot("match_summary_slot"):
                 with If("selected_match"):
-                    with Column(gap=4):
-                        with Row(gap=3, align="center"):
+                    with Column(gap=5):
+                        with Row(gap=3, align="center", css_class="justify-between"):
                             Lead(
                                 "{{ selected_match.summary.team_1 }} vs "
                                 "{{ selected_match.summary.team_2 }}"
                             )
                             Badge("{{ selected_match.summary.winning_margin }}", variant="success")
-                        with Grid(columns={"default": 1, "md": 2}, gap=3):
-                            Metric(
-                                label="Winner",
-                                value="{{ selected_match.summary.winner }}",
-                                description="{{ selected_match.summary.winning_margin }}",
+                        with Div(css_class="ww-team-grid"):
+                            _build_team_block(
+                                "Winner",
+                                "{{ selected_match.summary.winner }}",
+                                "{{ selected_match.summary.innings_1_total }}",
+                                "{{ selected_match.summary.team_1 }}",
                             )
-                            Metric(
-                                label="Losing Side",
-                                value="{{ selected_match.summary.loser }}",
-                                description="Investigation target",
-                            )
-                            Metric(
-                                label="Innings 1",
-                                value="{{ selected_match.summary.innings_1_total }}",
-                                description="{{ selected_match.summary.team_1 }}",
-                            )
-                            Metric(
-                                label="Innings 2",
-                                value="{{ selected_match.summary.innings_2_total }}",
-                                description="{{ selected_match.summary.team_2 }}",
+                            _build_team_block(
+                                "Investigation target",
+                                "{{ selected_match.summary.loser }}",
+                                "{{ selected_match.summary.innings_2_total }}",
+                                "{{ selected_match.summary.team_2 }}",
                             )
                         Separator(spacing=2)
-                        with Grid(columns={"default": 1, "md": 2}, gap=3):
+                        with Div(css_class="ww-meta-grid"):
                             _build_summary_field("Venue", "{{ selected_match.summary.venue }}")
                             _build_summary_field("Date", "{{ selected_match.summary.date }}")
                             _build_summary_field("Toss", "{{ selected_match.summary.toss }}")
@@ -354,13 +389,30 @@ def _build_match_summary_slot() -> None:
                                 "{{ selected_match.summary.player_of_match || 'Not recorded' }}",
                             )
                 with Else():
-                    Muted("Select and load a curated T20 match to see summary context.")
+                    with Div(css_class="ww-empty"):
+                        Muted("Select and load a curated T20 match to see summary context.")
+
+
+def _build_team_block(role: str, team: str, score: str, innings_label: str) -> None:
+    with Div(css_class="ww-team-block"):
+        Text(role, css_class="ww-meta-label")
+        Text(team, css_class="ww-team-name")
+        Text(score, css_class="ww-score")
+        Muted(innings_label)
+
+
+def _build_summary_field(label: str, value: str) -> None:
+    with Div(css_class="ww-meta"):
+        Text(label, css_class="ww-meta-label")
+        Text(value, css_class="ww-meta-value")
 
 
 def _build_progression_slot() -> None:
     with Card():
         with CardHeader():
-            H3("Innings Progression")
+            with Row(gap=2, align="center", css_class="justify-between"):
+                H3("Innings Progression")
+                Badge("Scoreline", variant="outline")
             CardDescription("Cumulative scoreline first, with ball-by-ball context underneath.")
         with CardContent():
             with Slot("progression_slot"):
@@ -398,23 +450,20 @@ def _build_progression_slot() -> None:
                             pageSize=10,
                         )
                 with Else():
-                    Muted("Load a match to see basic progression data.")
-
-
-def _build_summary_field(label: str, value: str) -> None:
-    with Column(gap=1):
-        Muted(label)
-        Text(value)
+                    with Div(css_class="ww-empty"):
+                        Muted("Load a match to see basic progression data.")
 
 
 def _build_trace_panel() -> None:
     with Card():
         with CardHeader():
-            CardTitle("Reasoning Trace")
+            with Row(gap=2, align="center", css_class="justify-between"):
+                CardTitle("Reasoning Trace")
+                Badge("Audit", variant="outline")
             CardDescription("Auditable phase summaries show how the conclusion was reached.")
         with CardContent():
             with Slot("trace_slot"):
-                with Column(gap=3):
+                with Column(gap=0):
                     _build_trace_event("plan", "Planning hypothesis taxonomy.")
                     _build_trace_event(
                         "evidence",
@@ -427,7 +476,7 @@ def _build_trace_panel() -> None:
 
 
 def _build_trace_event(phase: str, summary: str) -> None:
-    with Row(gap=3, align="start"):
+    with Div(css_class="ww-trace-row"):
         Badge(phase, variant="outline")
         P(summary)
 
@@ -435,27 +484,31 @@ def _build_trace_event(phase: str, summary: str) -> None:
 def _build_interaction_log_panel() -> None:
     with Card():
         with CardHeader():
-            CardTitle("LLM Interaction Log")
+            with Row(gap=2, align="center", css_class="justify-between"):
+                CardTitle("LLM Interaction Log")
+                Badge("Live", variant="outline")
             CardDescription("Real-time inputs and outputs from the analysis agent.")
         with CardContent():
             with Slot("interaction_log_slot"):
-                Muted("Interaction logs will appear once analysis starts.")
+                with Div(css_class="ww-empty"):
+                    Muted("Interaction logs will appear once analysis starts.")
 
 
-def _build_slot_card(title: str, slot_name: str, fallback: str) -> None:
-    with Card():
+def _build_slot_card(title: str, slot_name: str, fallback: str, css_class: str = "") -> None:
+    with Card(css_class=css_class):
         with CardHeader():
-            H2(title) if title == "Final Verdict" else H3(title)
+            H2(title, css_class="ww-final-title") if title == "Final Verdict" else H3(title)
         with CardContent():
             with Slot(slot_name):
-                Muted(fallback)
+                with Div(css_class="ww-empty"):
+                    Muted(fallback)
 
 
 def _build_evidence_preview_slot() -> None:
-    with Card():
+    with Card(css_class="ww-card-flat"):
         with CardHeader():
             H3("Evidence Ledger")
-            CardDescription("Normalized evidence after analysis, with tool previews before it.")
+            CardDescription("Tool previews become normalized evidence after analysis.")
         with CardContent():
             with Slot("evidence_slot"):
                 with If("selected_match.evidence_preview"):
@@ -467,8 +520,8 @@ def _build_evidence_preview_slot() -> None:
                                         f"Innings {innings['innings_number']}",
                                         variant="outline",
                                     )
-                                    Muted("Tool-backed rows")
-                                Text("Phase Performance")
+                                    Text("Tool-backed rows", css_class="ww-smallcap")
+                                Text("Phase Performance", css_class="ww-card-title")
                                 DataTable(
                                     columns=[
                                         DataTableColumn(key="phase", header="Phase"),
@@ -484,7 +537,7 @@ def _build_evidence_preview_slot() -> None:
                                     rows=innings["phase_performance"]["rows"],
                                     paginated=False,
                                 )
-                                Text("Bowling Matchups")
+                                Text("Bowling Matchups", css_class="ww-card-title")
                                 DataTable(
                                     columns=[
                                         DataTableColumn(key="bowler", header="Bowler"),
@@ -502,13 +555,16 @@ def _build_evidence_preview_slot() -> None:
                                     pageSize=5,
                                 )
                 with Else():
-                    Muted("Load a match to preview deterministic tool-backed evidence.")
+                    with Div(css_class="ww-empty"):
+                        Muted("Load a match to preview deterministic tool-backed evidence.")
 
 
 def _build_pivot_preview_slot() -> None:
-    with Card():
+    with Card(css_class="ww-card-flat"):
         with CardHeader():
-            H3("Pivot Moments")
+            with Row(gap=2, align="center", css_class="justify-between"):
+                H3("Pivot Moments")
+                Badge("Precomputed", variant="outline")
             CardDescription("Precomputed match-control swings from the cricket tools.")
         with CardContent():
             with Slot("pivots_slot"):
@@ -533,4 +589,5 @@ def _build_pivot_preview_slot() -> None:
                         pageSize=5,
                     )
                 with Else():
-                    Muted("Load a match to preview precomputed pivot candidates.")
+                    with Div(css_class="ww-empty"):
+                        Muted("Load a match to preview precomputed pivot candidates.")

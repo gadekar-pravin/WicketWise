@@ -25,29 +25,32 @@ _CUSTOM_PAGE_TEMPLATE = """\
       min-height: 100vh;
       display: flex;
       flex-direction: column;
+      background-image:
+        radial-gradient(circle at 18% 0%, rgba(255,255,255,.45), transparent 38%),
+        radial-gradient(circle at 92% 100%, rgba(21,20,15,.035), transparent 50%);
     }}
     #root {{
       flex: 1;
-      max-width: 72rem;
+      max-width: 1320px;
       margin: 0 auto;
-      padding: 2rem;
+      padding: 0;
       width: 100%;
       box-sizing: border-box;
     }}
     .ww-page-footer {{
       width: 100%;
-      border-top: 1px solid #d8d1bd;
-      background: #f5f0e3;
-      padding: 1.25rem 2rem;
+      border-top: 1px solid #15140f;
+      background: transparent;
+      padding: 1.5rem 3.5rem 2rem;
       box-sizing: border-box;
     }}
     .ww-page-footer-inner {{
-      max-width: 72rem;
+      max-width: 1320px;
       margin: 0 auto;
       display: flex;
       align-items: center;
-      justify-content: center;
-      gap: 1.5rem;
+      justify-content: space-between;
+      gap: 1rem;
       flex-wrap: wrap;
     }}
     .ww-page-footer span {{
@@ -58,8 +61,20 @@ _CUSTOM_PAGE_TEMPLATE = """\
       text-transform: uppercase;
       color: #8b8472;
     }}
+    .ww-page-footer b {{
+      color: #15140f;
+      font-weight: 600;
+    }}
     .ww-page-footer .ww-sep {{
       color: #d8d1bd;
+    }}
+    @media (max-width: 760px) {{
+      .ww-page-footer {{
+        padding: 1.25rem 1.25rem 1.75rem;
+      }}
+      .ww-page-footer-inner {{
+        justify-content: flex-start;
+      }}
     }}
   </style>
 </head>
@@ -69,7 +84,7 @@ _CUSTOM_PAGE_TEMPLATE = """\
 
   <footer class="ww-page-footer">
     <div class="ww-page-footer-inner">
-      <span>WicketWise</span>
+      <span><b>WicketWise</b></span>
       <span class="ww-sep">|</span>
       <span>Investigative Analysis</span>
       <span class="ww-sep">|</span>
@@ -77,7 +92,7 @@ _CUSTOM_PAGE_TEMPLATE = """\
       <span class="ww-sep">|</span>
       <span>Agent Trace</span>
       <span class="ww-sep">|</span>
-      <span>Build 8 2024</span>
+      <span>Build 2026</span>
     </div>
   </footer>
 </body>
