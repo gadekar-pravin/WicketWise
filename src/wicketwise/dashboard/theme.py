@@ -341,7 +341,7 @@ h1, h2, h3, h4 {
 }
 .ww-trace-row {
   display: grid;
-  grid-template-columns: 92px 1fr;
+  grid-template-columns: auto 1fr;
   gap: 16px;
   padding: 12px 0;
   border-width: 1px 0 0;
@@ -360,7 +360,7 @@ h1, h2, h3, h4 {
 }
 .ww-log-row {
   display: grid;
-  grid-template-columns: 72px 1fr auto;
+  grid-template-columns: auto 1fr auto;
   gap: 10px;
   align-items: center;
   padding: 10px 4px;
@@ -373,6 +373,8 @@ h1, h2, h3, h4 {
   font-family: var(--ww-serif);
   font-size: 22px;
   line-height: 1.05;
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 .ww-hyp-desc {
   font-family: var(--ww-serif-body);
@@ -419,12 +421,13 @@ h1, h2, h3, h4 {
 .ww-cf-card { padding: 18px 20px; }
 .ww-pivot-card {
   display: grid;
-  grid-template-columns: 96px 1fr;
+  grid-template-columns: auto 1fr;
   gap: 18px;
 }
 .ww-pivot-clock {
   border-right: 1px solid var(--ww-rule);
   padding-right: 14px;
+  min-width: 80px;
 }
 .ww-over {
   font-family: var(--ww-serif);
@@ -470,6 +473,28 @@ h1, h2, h3, h4 {
   color: var(--ww-ink-mute);
 }
 .text-muted-foreground { color: var(--ww-ink-mute); }
+
+/* Rows with justify-between need full width to distribute space */
+.ww-shell .justify-between { width: 100%; }
+
+/* Text elements in flex rows must be shrinkable (badges already have shrink-0) */
+.justify-between > span:not([data-slot="badge"]),
+.justify-between > h1, .justify-between > h2,
+.justify-between > h3, .justify-between > h4,
+.justify-between > div[data-slot="card-title"],
+.justify-between > p {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+/* Grid content columns must allow text wrapping */
+.ww-trace-row > :nth-child(2),
+.ww-log-row > :nth-child(2),
+.ww-check-row > :nth-child(2),
+.ww-pivot-card > :nth-child(2) {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
 
 @media (max-width: 900px) {
   .pf-app-root { padding: 32px 24px 72px; }
